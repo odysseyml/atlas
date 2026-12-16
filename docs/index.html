@@ -1,0 +1,1343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atlas: Persistent Spatial Memory for Map-Grounded World Generation</title>
+<meta name="description" content="Atlas jointly generates the first-person view and an abstract top-down map of the world, conditioned on an expandable memory that spans the explored world.">
+<meta name="keywords" content="Atlas, world model, persistent memory, spatial memory, video generation, Minecraft, top-down map, diffusion transformer">
+<link rel="canonical" href="https://odysseyml.github.io/atlas/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://odysseyml.github.io/atlas/">
+<meta property="og:title" content="Atlas: Persistent Spatial Memory for Map-Grounded World Generation">
+<meta property="og:description" content="We propose Atlas to learn an implicit, map-grounded world memory.">
+<meta property="og:image" content="https://odysseyml.github.io/atlas/static/images/og_teaser.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Atlas: Persistent Spatial Memory for Map-Grounded World Generation">
+<meta name="twitter:description" content="We propose Atlas to learn an implicit, map-grounded world memory.">
+<meta name="twitter:image" content="https://odysseyml.github.io/atlas/static/images/og_teaser.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,600&family=Pixelify+Sans:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f5f0e4; --band:#ece4d1; --paper:#fbf8f0; --ink:#2a2620; --ink-2:#4f483d; --ink-3:#8a8070; --line:#d9cfb8; --rule:#b9ab8d;
+  --accent:#b8322b; --accent-soft:#f6e3dc; --blue:#2f6f8f; --gold:#d9a521; --green:#2f7d4f; --gray:#8c8576; --btn:#2a2620; --btn-ink:#fbf8f0;
+  --serif:"Cormorant Garamond",Georgia,"Times New Roman",serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.68 Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1160px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.narrow{max-width:900px;margin-left:auto;margin-right:auto}
+section{padding-block:64px;position:relative}
+section.band{background-color:var(--band);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='260' viewBox='0 0 520 260'%3E%3Cg fill='none' stroke='%239a8560' stroke-opacity='.16' stroke-width='1'%3E%3Cpath d='M-20 60 C60 20 120 100 200 70 S340 10 420 60 S520 110 560 80'/%3E%3Cpath d='M-20 95 C70 55 130 135 210 105 S350 45 430 95 S520 145 560 115'/%3E%3Cpath d='M-20 130 C80 92 140 170 220 140 S360 82 440 130 S520 180 560 150'/%3E%3Cpath d='M-20 175 C90 140 150 215 230 185 S370 130 450 175 S520 225 560 195'/%3E%3Cpath d='M-20 220 C100 188 160 255 240 228 S380 178 460 220 S520 268 560 240'/%3E%3C/g%3E%3C/svg%3E");background-size:520px 260px}
+h1,h2,h3{text-wrap:balance}
+h1{font-variant-numeric:lining-nums;font-family:var(--serif);font-weight:600;font-size:clamp(32px,4.4vw,50px);line-height:1.06;margin:0 0 16px;letter-spacing:-.005em}
+h1 .name{color:var(--accent);font-style:italic}
+h2{font-family:var(--serif);font-weight:600;font-size:clamp(30px,3.8vw,42px);line-height:1.1;margin:4px 0 6px;text-align:center}
+h3{font-family:var(--serif);font-size:25px;font-weight:600;margin:46px 0 10px;line-height:1.2}
+h3::before{content:"";display:inline-block;width:9px;height:9px;border:2px solid var(--accent);transform:rotate(45deg);margin:0 12px 4px 2px}
+p{margin:0 0 14px;color:var(--ink-2)}
+p b{color:var(--ink)}
+a{color:var(--accent)}
+
+/* ---------- section heads: waypoint kicker + route rule ---------- */
+.kicker{display:flex;align-items:center;justify-content:center;gap:10px;font:500 12px/1 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--ink-3)}
+.kicker .wp{width:11px;height:11px;border-radius:50%;border:2px solid var(--accent);background:var(--paper);box-shadow:0 0 0 3px rgba(184,50,43,.12)}
+.rule{display:block;height:10px;margin:8px auto 26px;width:0;max-width:220px;transition:width 1.4s cubic-bezier(.2,.7,.2,1);
+  background:radial-gradient(circle at calc(100% - 5px) 5px,var(--accent) 3.5px,transparent 4px),repeating-linear-gradient(90deg,var(--accent) 0 9px,transparent 9px 15px) 0 4px/calc(100% - 12px) 2px no-repeat}
+.no-js .rule,section.in .rule{width:220px}
+
+/* ---------- cover ---------- */
+.hero{position:relative;height:clamp(600px,88vh,800px);overflow:hidden;background:#f3ecdb;border-bottom:1px solid var(--rule)}
+#mapcv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(120,90,40,.22);border:10px solid transparent;outline:1px solid rgba(90,70,40,.35);outline-offset:-14px}
+.cartouche{position:absolute;z-index:2;left:max(28px,5vw);top:50%;transform:translateY(-50%);width:min(540px,44vw);
+  background:rgba(250,246,236,.95);padding:30px 34px 26px;border:1px solid var(--ink);outline:1px solid var(--ink);outline-offset:5px;
+  box-shadow:0 18px 50px rgba(60,40,10,.18);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.cartouche::before,.cartouche::after{content:"";position:absolute;width:12px;height:12px;background:var(--accent);transform:rotate(45deg);left:50%;margin-left:-6px}
+.cartouche::before{top:-12px}.cartouche::after{bottom:-12px}
+.cartouche .venue{font:500 11.5px/1.4 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--ink-3);margin:0 0 12px}
+.authors{font-size:15.5px;color:var(--ink-2);margin:0 0 2px;line-height:1.5}
+.affil{font-size:13.5px;color:var(--ink-3);margin:0 0 18px}
+.btns{display:flex;flex-wrap:wrap;gap:9px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:8px 17px;border-radius:999px;background:var(--btn);color:var(--btn-ink);text-decoration:none;font-size:14.5px;font-weight:500;transition:transform .2s,box-shadow .2s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(42,38,32,.25)}
+.btn svg{width:15px;height:15px;fill:currentColor}
+.btn.soon{opacity:.42;pointer-events:none}
+.tldr{margin:18px 0 0;font-size:16.5px;line-height:1.55;color:var(--ink);border-top:1px solid var(--line);padding-top:14px}
+.hero-ui{position:absolute;inset:0;pointer-events:none;z-index:1}
+.compass{position:absolute;right:max(34px,3.4vw);top:34px;width:96px;height:96px;opacity:.9}
+.compass .needle{transform-origin:50px 50px;animation:sway 7s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(6deg)}}
+.legend{position:absolute;right:max(34px,3.4vw);bottom:34px;background:rgba(250,246,236,.92);border:1px solid var(--ink);padding:10px 14px 9px;font-size:12.5px;line-height:1.75;color:var(--ink-2)}
+.legend .lg-t{font:600 11px/1.6 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--ink);margin-bottom:2px}
+.legend i{display:inline-block;width:18px;height:10px;margin-right:8px;vertical-align:-1px}
+.sw-char{width:12px!important;height:12px!important;margin-right:14px!important;background:linear-gradient(#4a2f1a 0 35%,#c99872 35%);outline:1.5px solid #222}
+.sw-win{border:2px solid #2f6fd0}
+.sw-write{border:2px solid #f0c93a;background:transparent}
+.sw-route{background:linear-gradient(90deg,#7a4fd6,#d6437e) 0 3px/100% 3px no-repeat}
+.sw-ret{width:12px!important;height:12px!important;margin-right:14px!important;border-radius:50%;background:#2f9e5b}
+.sw-pin{width:14px!important;height:14px!important;margin-right:12px!important;border-radius:50%;background:#1d1d1d;color:#fff;font:600 9px/14px 'Pixelify Sans',monospace;text-align:center;font-style:normal}
+.legend .lg-n{font-size:11.5px;color:var(--ink-3);margin-top:3px}
+.legend .scale{display:flex;align-items:center;gap:8px;font:500 11px var(--mono);color:var(--ink-2);margin-top:4px}
+.legend .scale b{display:block;height:6px;border:1.5px solid var(--ink);border-top:0;background:linear-gradient(90deg,var(--ink) 50%,transparent 50%) 0 3px/100% 1.5px no-repeat}
+.scrollcue{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);z-index:2;font:500 11px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--ink-2);text-decoration:none;display:flex;flex-direction:column;align-items:center;gap:6px}
+.scrollcue span{width:2px;height:26px;background:repeating-linear-gradient(180deg,var(--accent) 0 4px,transparent 4px 7px);animation:cue 1.8s linear infinite}
+@keyframes cue{to{background-position:0 7px}}
+@media (max-width:899px){
+  .hero{height:auto;overflow:visible;background:var(--bg)}
+  #mapcv{position:relative;height:400px}
+  .hero::after{display:none}
+  .hero-ui{height:400px;bottom:auto}
+  .compass{width:58px;height:58px;right:16px;top:14px}
+  .legend{right:auto;left:14px;top:14px;bottom:auto;font-size:11px;line-height:1.55;padding:6px 9px}
+  .legend .lg-n,.legend .scale{display:none}
+  .cartouche{position:relative;left:auto;top:auto;transform:none;width:auto;margin:22px 16px 30px;padding:24px 22px 20px}
+  .scrollcue{display:none}
+}
+
+/* ---------- nav = route with progress ---------- */
+nav.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:rgba(245,240,228,.95);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+nav.toc .wrap{display:flex;gap:4px 22px;overflow-x:auto;white-space:nowrap;padding-block:11px 12px;font-size:13.5px;scrollbar-width:none}
+nav.toc a{color:var(--ink-2);text-decoration:none;display:inline-flex;align-items:center;gap:7px}
+nav.toc a::before{content:"";width:6px;height:6px;border:1.5px solid var(--ink-3);border-radius:50%;transition:all .25s}
+nav.toc a.here{color:var(--accent)}
+nav.toc a.here::before,nav.toc a:hover::before{border-color:var(--accent);background:var(--accent)}
+nav.toc a:hover{color:var(--accent)}
+.prog{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:repeating-linear-gradient(90deg,var(--rule) 0 6px,transparent 6px 10px)}
+.prog b{position:absolute;left:0;top:0;height:2px;width:0;background:var(--accent)}
+.prog b::after{content:"";position:absolute;right:-7px;top:-4px;border-left:9px solid var(--accent);border-top:5px solid transparent;border-bottom:5px solid transparent}
+
+/* ---------- figures as map plates ---------- */
+body{counter-reset:plate}
+figure{margin:0;counter-increment:plate}
+.vid,.img{position:relative;background:var(--paper);border:1px solid var(--ink);padding:5px;line-height:0;box-shadow:0 0 0 4px var(--bg),0 0 0 5px var(--rule)}
+section.band .vid,section.band .img{box-shadow:0 0 0 4px var(--band),0 0 0 5px var(--rule)}
+.vid video,.vid img,.img img{width:100%;height:auto;display:block}
+.vid::before,.vid::after,.img::before,.img::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--accent);pointer-events:none;z-index:1}
+.vid::before,.img::before{left:-7px;top:-7px;border-right:0;border-bottom:0}
+.vid::after,.img::after{right:-7px;bottom:-7px;border-left:0;border-top:0}
+figcaption{font-size:14.5px;line-height:1.58;color:var(--ink-2);margin-top:14px}
+figcaption::before{content:none;font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-right:10px;border:1px solid var(--accent);padding:1px 6px 0;border-radius:3px;vertical-align:1px}
+figcaption b{color:var(--ink)}
+.grid{display:grid;gap:34px 30px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:760px){.g2,.g3{grid-template-columns:minmax(0,1fr)}}
+.stack{display:grid;gap:38px}
+
+/* ---------- stats as legend cards ---------- */
+.stats{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin:34px auto 0;max-width:980px}
+.stat{flex:1 1 220px;max-width:300px;background:var(--paper);border:1px solid var(--ink);padding:18px 18px 16px;text-align:center;position:relative}
+.stat::before{content:"";position:absolute;inset:4px;border:1px solid var(--line);pointer-events:none}
+.stat .n{font-variant-numeric:lining-nums;font-family:var(--serif);font-weight:600;font-size:50px;line-height:1;color:var(--accent)}
+.stat .n small{font-size:22px;color:var(--ink-3);font-weight:500}
+.stat .l{font-size:13.5px;color:var(--ink-2);margin-top:8px;line-height:1.45}
+
+/* ---------- tables, charts, misc ---------- */
+.tbl{overflow-x:auto;margin:6px 0 8px;background:var(--paper);border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 11px;text-align:center;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead tr:first-child th{border-top:2px solid var(--ink)}
+thead tr:last-child th{border-bottom:1px solid var(--ink);font-weight:600}
+thead th{font-weight:600;color:var(--ink)}
+.grp{border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:500!important}
+tbody tr.sep td{border-top:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:2px solid var(--ink)}
+tbody tr{transition:background .2s}
+tbody tr:hover td{background:rgba(217,165,33,.10)}
+tr.ours td{background:var(--accent-soft)}
+tr.ours td:first-child{color:var(--accent);font-weight:600}
+td.best{font-weight:700;color:var(--ink)}
+td.second{text-decoration:underline;text-underline-offset:3px}
+.tcap{font-size:14px;color:var(--ink-2);margin-top:10px}
+.chart{background:var(--paper);border:1px solid var(--line);padding:14px 10px 6px;overflow-x:auto}
+.chart svg{width:100%;min-width:640px;height:auto;display:block;font-family:Inter,system-ui,sans-serif}
+.chart .ln{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);transition:stroke-dashoffset 1.8s cubic-bezier(.3,.6,.2,1)}
+.chart.in .ln{stroke-dashoffset:0}
+.no-js .chart .ln{stroke-dashoffset:0}
+.method p{max-width:900px}
+.mlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 34px;margin-top:30px}
+@media (max-width:760px){.mlist{grid-template-columns:minmax(0,1fr)}}
+.mlist div{min-width:0;padding-left:50px;position:relative}
+.mlist h4{margin:2px 0 4px;font-size:16px;font-weight:600;color:var(--ink)}
+.mlist h4 i{position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(184,50,43,.3)}
+.mlist h4 i span{transform:rotate(45deg);font:600 17px var(--serif);color:#fff;font-style:normal}
+.mlist p{font-size:15px;margin:0}
+pre{margin:0;background:var(--paper);border:1px solid var(--line);padding:16px 18px;overflow-x:auto;font:13px/1.55 var(--mono);color:var(--ink)}
+.bibhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.copy{font:inherit;font-size:13px;border:1px solid var(--ink);background:var(--paper);border-radius:999px;padding:5px 14px;cursor:pointer;color:var(--ink)}
+footer{padding-block:34px 44px;text-align:center;font-size:13px;color:var(--ink-3);border-top:1px solid var(--line)}
+footer a{color:var(--ink-3)}
+footer .rose{display:block;margin:0 auto 12px;width:34px;height:34px;opacity:.7}
+.lead{font-size:17.5px;color:var(--ink)}
+.center{text-align:center}
+figcaption.center::before{vertical-align:1px}
+
+/* ---------- reveal on scroll ---------- */
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity .8s ease,transform .8s cubic-bezier(.2,.7,.2,1)}
+.js .reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){
+  .js .reveal{opacity:1;transform:none;transition:none}
+  .rule{transition:none;width:220px}
+  .compass .needle,.scrollcue span{animation:none}
+  .chart .ln{transition:none;stroke-dashoffset:0}
+}
+/* ---------- method explorer (interactive illustration) ---------- */
+.mx{display:none;margin-top:40px}
+.js .mx{display:block}
+.mx-steps{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.mx-steps li{display:flex;align-items:center;gap:8px;font:500 13px/1.25 Inter,system-ui,sans-serif;color:var(--ink-3);border:1px solid var(--line);background:var(--paper);padding:4px 12px 4px 5px;border-radius:999px;transition:background-color .3s,color .3s,border-color .3s}
+.mx-steps li i{flex:none;width:22px;height:22px;border-radius:50%;background:var(--line);color:var(--ink-2);display:flex;align-items:center;justify-content:center;font:600 14px/1 var(--serif);font-style:normal;transition:background-color .3s,color .3s}
+.mx-steps li.on{color:var(--ink);border-color:var(--accent);background:var(--accent-soft)}
+.mx-steps li.on i{background:var(--accent);color:#fff}
+.mx-stage canvas{display:block;width:100%;height:auto;touch-action:manipulation;outline:none}
+.mx-stage:focus-within{box-shadow:0 0 0 4px var(--bg),0 0 0 6px var(--accent)}
+.mx-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 18px;margin-top:20px}
+.mx-keys{display:flex;gap:8px}
+.mx-keys button{min-width:72px;padding:6px 10px 5px;border:1px solid var(--ink);border-bottom-width:3px;border-radius:7px;background:var(--paper);color:var(--ink);font:600 16px/1.1 "Pixelify Sans",ui-monospace,monospace;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:background-color .12s,color .12s}
+.mx-keys button span{font:500 10.5px/1.2 var(--mono);color:var(--ink-3);white-space:nowrap}
+.mx-keys button.on{background:var(--accent);border-color:var(--accent);color:#fff;transform:translateY(1px)}
+.mx-keys button.on span{color:#fff}
+.mx-keys button:focus-visible,.mx-ctl button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mx-mode{flex:1 1 200px;font:500 12.5px/1.45 var(--mono);color:var(--ink-2);text-align:center}
+.mx-ctl{display:flex;gap:6px}
+.mx-ctl button{font:500 12.5px/1 var(--mono);border:1px solid var(--rule);background:var(--paper);color:var(--ink-2);padding:8px 11px;border-radius:5px;cursor:pointer}
+.mx-ctl button:hover{border-color:var(--ink);color:var(--ink)}
+.mx-ctl button[hidden]{display:none}
+.mx-status{font-size:14.5px;line-height:1.55;color:var(--ink-2);text-align:center;min-height:3.1em;max-width:780px;margin:14px auto 0}
+.mx-legend{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.mx-legend li{white-space:nowrap}
+.mx-legend i{display:inline-block;width:16px;height:11px;margin-right:7px;vertical-align:-1px}
+.mx-legend .sw-read{background:rgba(47,111,208,.5);outline:1px solid #2f6fd0}
+.mx-legend .sw-inp{background:rgba(214,67,126,.42);outline:1px solid #d6437e}
+.mx-legend .sw-na{background:repeating-linear-gradient(135deg,#efe7d3 0 3px,#b0a690 3px 4px);outline:1px solid var(--rule)}
+.mx-legend .sw-u{background:#8c8c8c}
+.mx-legend .sw-det{border:2px solid var(--accent)}
+.mx-legend .sw-cone{background:rgba(60,170,80,.55);clip-path:polygon(0 50%,100% 0,100% 100%)}
+.mx-note{text-align:center;font:500 11px/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin:10px 0 0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media (max-width:520px){
+  .mx-steps li{font-size:12px;padding-right:10px}
+  .mx-keys{width:100%;justify-content:center}
+  .mx-keys button{flex:1 1 0;min-width:0}
+  .mx-ctl{width:100%;justify-content:center}
+  .mx-legend{gap:2px 14px;font-size:12px}
+}
+
+/* ---------- neat line breaks ---------- */
+.nw{white-space:nowrap}
+h1,h2,h3,h4,.kicker,.tldr{text-wrap:balance}
+p,li,figcaption,.stat{text-wrap:pretty}
+.stats-h{margin:38px 0 0;text-align:center;font:500 12px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.stats-h+.stats{margin-top:14px}
+a.stat{display:block;color:inherit;text-decoration:none;transition:transform .15s,box-shadow .15s}
+a.stat:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(60,40,20,.12)}
+.stat .t{font:600 11px/1.2 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);margin-bottom:10px}
+.stat .go{font-size:12px;color:var(--accent);margin-top:10px}
+@media (min-width:900px){nav.toc .wrap{flex-wrap:wrap;justify-content:center;overflow:visible;gap:6px 15px;font-size:13px}}
+@media (max-width:899px){nav.toc .wrap{position:relative;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent)}}
+.mx-steps li i,.mlist h4 i span{font-family:Inter,system-ui,sans-serif!important;font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum" 1,"tnum" 1}
+.mx-steps li i{font-size:12px!important;font-weight:700!important;line-height:1!important}
+.mlist h4 i span{font-size:15px!important;font-weight:700!important;line-height:1!important}
+.authors a.au{color:inherit;text-decoration:none}
+.authors a.au:hover,.authors a.au:focus-visible{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.keynum{font-size:1.05em;margin:0 auto 18px}
+#tldr{padding-block:56px 40px}
+#tldr .lead{margin:0}
+</style>
+<script>document.documentElement.className+=" js"</script>
+</head>
+<body>
+
+<header class="hero" id="top">
+  <canvas id="mapcv" aria-hidden="true"></canvas>
+  <div class="hero-ui" aria-hidden="true">
+    <svg class="compass" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="rgba(250,246,236,.85)" stroke="#2a2620" stroke-width="1.2"/><circle cx="50" cy="50" r="40" fill="none" stroke="#b9ab8d" stroke-width=".8" stroke-dasharray="2 3"/><g fill="#2a2620" opacity=".35"><path d="M50 14 L54 46 L86 50 L54 54 L50 86 L46 54 L14 50 L46 46Z"/></g><g class="needle"><path d="M50 10 L56 50 L50 46 L44 50Z" fill="#b8322b"/><path d="M50 90 L56 50 L50 54 L44 50Z" fill="#2a2620"/><circle cx="50" cy="50" r="3.2" fill="#fbf8f0" stroke="#2a2620"/></g><text x="50" y="8.5" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="8" font-weight="600" fill="#2a2620">N</text></svg>
+    <div class="legend">
+      <div class="lg-t">Legend</div>
+      <div><i class="sw-char"></i>character and its view</div>
+      <div><i class="sw-route"></i>route</div>
+      <div><i class="sw-win"></i>map window, read</div>
+      <div><i class="sw-write"></i>memory cells written</div>
+      <div><i class="sw-pin">1</i>stop: generated local map</div>
+      <div><i class="sw-ret"></i>return to a seen place</div>
+      <div class="scale"><b style="width:128px"></b>16 blocks</div>
+      <div class="lg-n">Illustration, not model output</div>
+    </div>
+  </div>
+  <div class="cartouche">
+    <h1><span class="name">Atlas</span>: Persistent Spatial Memory for<br>Map-Grounded World Generation</h1>
+    <p class="authors"><span class="nw">Alexander Pondaven<sup>1</sup></span>, <span class="nw">Jenny Seidenschwarz<sup>1</sup></span>, <span class="nw">Sirish Srinivasan<sup>1</sup></span>, <span class="nw">Philip Torr<sup>2</sup></span>, <span class="nw">Jeffrey Hawke<sup>1</sup></span>, <span class="nw">Fabio Pizzati<sup>3</sup></span>, <span class="nw">Jesse Allardice<sup>1</sup></span></p>
+    <p class="affil"><span class="nw"><sup>1</sup>Odyssey</span> &nbsp; <span class="nw"><sup>2</sup>University of Oxford</span> &nbsp; <span class="nw"><sup>3</sup>MBZUAI</span></p>
+    <div class="btns">
+      <a class="btn" href="atlas.pdf"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM14 3v5h5"/></svg>Paper</a>
+      <a class="btn" href="https://arxiv.org/abs/2612.35528"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8l8 8M16 8l-8 8"/></svg>arXiv</a>
+      <a class="btn" href="https://odyssey.systems/introducing-atlas"><svg viewBox="0 0 24 24"><path d="M4 4h16v2H4zM4 9h16v2H4zM4 14h10v2H4zM4 19h10v2H4z"/></svg>Blog</a>
+      <a class="btn" href="https://github.com/odysseyml/atlas"><svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6 1.4-1.4L4.8 12l4.6-4.6zM16 6l-1.4 1.4 4.6 4.6-4.6 4.6L16 18l6-6z"/></svg>Code (coming soon)</a>
+      <a class="btn" href="#results"><svg viewBox="0 0 24 24"><path d="M3 20h18v-2H3zM5 16h3V8H5zm5.5 0h3V4h-3zM16 16h3v-6h-3z"/></svg>Results</a>
+    </div>
+    <p class="tldr">Atlas jointly generates first-person views and a schematic top-down map, using map locations to store and retrieve appearance memory.</p>
+  </div>
+  <a class="scrollcue" href="#tldr"><span></span>Explore</a>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <div class="prog"><b id="progbar"></b></div>
+  <div class="wrap">
+    <a href="#method">Method</a>
+    <a href="#overview">Video</a>
+    <a href="#problem">Revisit consistency</a>
+    <a href="#results">Results</a>
+    <a href="#open-world">Open-world exploration</a>
+    <a href="#dynamics">Moving entities</a>
+    <a href="#shared">Multiple characters</a>
+    <a href="#more-applications">More applications</a>
+    <a href="#limitations">Limitations</a>
+    
+  </div>
+</nav>
+
+
+
+
+
+
+
+
+
+<section id="tldr">
+  <div class="wrap narrow">
+    <p class="lead"><b>TL;DR</b> We improve the memory of video generation by jointly generating the video with an abstract top-down map, which maintains the structure of the world as the character explores. We introduce a memory that is written and read at map locations, so the model can store how an area looks and retrieve it when the character comes back. In a Minecraft village setup, we beat baselines in revisit consistency and identity preservation of mobs (77% vs at most 21%).</p>
+  </div>
+</section>
+<section id="method" class="method band">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Method</h2>
+    <span class="rule"></span>
+    <div class="narrow">
+      <p class="lead">At each step, a Diffusion Transformer (DiT) jointly generates a first-person RGB view and a schematic top-down map, conditioned on the character's action. The map is an image that places the layout and entities at their world locations, but it carries no appearance. We therefore pair it with a <b>map-grounded memory</b> that stores the visual information needed to render previously generated regions consistently.</p>
+    </div>
+    <div class="mx" id="mx" role="group" aria-labelledby="mx-title">
+      <h3 id="mx-title" class="sr-only">Interactive illustration of the method</h3>
+      <ol class="mx-steps" aria-label="Method steps acting in the current frame">
+        <li><i>1</i>World map co-generation</li>
+        <li><i>2</i>Writing appearance in memory</li>
+        <li><i>3</i>Reading from memory</li>
+        <li><i>4</i>Map cache update</li>
+      </ol>
+      <div class="img mx-stage"><canvas tabindex="0" role="img" aria-label="Illustration of the method. Left: a block village seen from above, with the character and its view. Top right: what is generated this frame, the first-person view and the monochrome map of the 32 by 32 block window. Bottom right: the map cache and the memory cache, both indexed by world coordinates, which fill in as the character explores; cells re-entering the window on a revisit are inpainted from the map cache and their memory is read. Focus or hover it and use W, A, D or the arrow keys to steer."></canvas></div>
+      <div class="mx-bar">
+        <div class="mx-keys" role="group" aria-label="Actions">
+          <button type="button" data-k="l" aria-label="Turn left (A or left arrow)"><b>&#9664; A</b><span>turn left</span></button>
+          <button type="button" data-k="f" aria-label="Move forward (W or up arrow)"><b>&#9650; W</b><span>forward</span></button>
+          <button type="button" data-k="r" aria-label="Turn right (D or right arrow)"><b>D &#9654;</b><span>turn right</span></button>
+        </div>
+        <div class="mx-mode">Autoplay.</div>
+        <div class="mx-ctl">
+          <button type="button" data-c="pause" aria-pressed="false">Pause</button>
+          <button type="button" data-c="step" hidden>Next frame</button>
+          <button type="button" data-c="reset">Reset</button>
+        </div>
+      </div>
+      <p class="mx-status"></p>
+      <p class="sr-only mx-live" aria-live="polite"></p>
+      <ul class="mx-legend">
+        <li><i class="sw-char"></i>character and its view</li>
+        <li><i class="sw-route"></i>route</li>
+        <li><i class="sw-win"></i>map window, read</li>
+        <li><i class="sw-write"></i>memory cells written</li>
+        <li><i class="sw-read"></i>memory read on a revisit</li>
+        <li><i class="sw-inp"></i>cached cells re-entering, inpainted</li>
+        <li><i class="sw-na"></i>no cached layout</li>
+        <li><i class="sw-u"></i>memory code never written</li>
+        <li><i class="sw-cone"></i>viewing cone in the map</li>
+        <li><i class="sw-det"></i>detected character marker</li>
+      </ul>
+      <p class="mx-note">Illustration of the method, not model output</p>
+    </div>
+    <figure style="margin-top:72px">
+      <div class="img"><img src="static/images/atlas_method_v2.png" alt="Overview of the Atlas architecture: map cache and memory cache are read around the current position, the DiT generates the next view and map, and both caches are written back" width="1920" height="727"></div>
+      <figcaption class="narrow center"><b>Overview of Atlas.</b> Given recent views, maps and action <i>a<sub>t</sub></i>, Atlas jointly generates the next view and map, conditioned on retrieved appearance memory and cached layout.</figcaption>
+    </figure>
+    <div class="mlist">
+      <div><h4><i><span>1</span></i>World map co-generation</h4><p>Initialized from Wan2.1-T2V-1.3B, the model generates a 256&times;256 view and a monochrome map of a 32&times;32-block window around the character. A fixed detector finds the generated character marker and recenters the next window on it, so the model localizes itself with no ground-truth poses at inference.</p></div>
+      <div><h4><i><span>2</span></i>Writing appearance in memory</h4><p>After each frame, a clean pass of the same network turns map-token features into candidate codes, and a gate controls how much to write in memory. During training, the gate is supervised to update memory at map cells observed in the current view only and to preserve memory elsewhere. No visibility labels are needed at inference. Memory cells are tied to map locations, so memory grows with the explored world rather than video length and is updated in place.</p></div>
+      <div><h4><i><span>3</span></i>Reading from memory</h4><p>Memory tokens borrow the keys of the map tokens at the same cells, to reuse the correspondences learned by joint generation while supplying stored appearance through their own values. Memory keys enter the same masked self-attention as view and map keys.</p></div>
+      <div><h4><i><span>4</span></i>Map cache update</h4><p>The model's own map cells are kept in a cache indexed by world coordinates. When a cached cell re-enters the local map, it is inpainted during that frame's denoising.</p></div>
+    </div>
+    <figure style="margin-top:34px">
+      <div class="vid"><video data-src="static/videos/fig1_memory.mp4" poster="static/posters/fig1_memory.jpg" muted loop playsinline controls preload="none" width="812" height="310"></video></div>
+      <figcaption class="narrow center"><b>Latent world memory</b> of a 32-second walk generated by Atlas. Left to right: generated view, map cache, and the memory shown with its first three principal components as colors. Blue: the window read. Yellow: cells written at that frame. The memory fills in as the character explores and is read back on revisits.</figcaption>
+    </figure>
+  </div>
+</section>
+<section id="overview">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Overview video</h2>
+    <span class="rule"></span>
+    <figure>
+      <div class="vid"><video src="static/videos/atlas_overview.mp4" poster="static/posters/atlas_overview.jpg" controls playsinline preload="none" width="1920" height="1080"></video></div>
+      <figcaption class="narrow center">Two minutes, with sound. Gameplay is from Atlas rollouts.</figcaption>
+    </figure>
+  </div>
+</section>
+<section id="problem">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Revisit consistency</h2>
+    <span class="rule"></span>
+    <div class="narrow">
+      <p>When a model returns to a place it has seen, it should generate the same scene. A common solution is to retrieve relevant past frames and condition novel frame generation on them. The underlying problem is that these memories are organized by time, storing what was seen at each step, whereas consistency on revisits is a property of space. A given location in the world corresponds to a fixed location in a top-down map, regardless of when or from which viewpoint it was observed.</p>
+      <p>Each test starts from a recorded view and map in a held-out world, moves the character until the mob in view leaves it, then returns to the exact start pose. All models get the same start and actions, with no ground-truth poses. A tick or a cross on each video shows whether each model's own start mob returns (<i>Kept</i>, below).</p>
+    </div>
+    <div class="stack">
+      <figure>
+        <div class="vid"><video data-src="static/videos/showcase_9_walk_in_map.mp4" poster="static/posters/showcase_9_walk_in_map.jpg" muted loop playsinline controls preload="none" width="1076" height="634"></video></div>
+        <figcaption><b>Walk (in map).</b> Only Atlas restores the cow. The baselines return to a different mob or scene.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/showcase_5_walk_in_map.mp4" poster="static/posters/showcase_5_walk_in_map.jpg" muted loop playsinline controls preload="none" width="1076" height="634"></video></div>
+        <figcaption><b>Walk (in map).</b> Only Atlas restores the llama.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/showcase_7_walk_beyond_map.mp4" poster="static/posters/showcase_7_walk_beyond_map.jpg" muted loop playsinline controls preload="none" width="1076" height="634"></video></div>
+        <figcaption><b>Walk (beyond map).</b> The character walks far enough that the start location leaves the map window and must be restored from memory once it re-enters, which never happens in training. Only Atlas restores the llama.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+
+<section class="band" id="results">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Results</h2>
+    <span class="rule"></span>
+    <div class="narrow">
+      <p>Models are trained on flat-plane Minecraft villages with structures and static mobs, and evaluated on 16 held-out worlds. <b>FVD</b> uses I3D features of 16-frame windows from the 89 autonomous 32&nbsp;s rollouts, with the VAE-decoded recordings as reference.</p>
+    </div>
+    <div class="tbl" style="margin-top:18px">
+      <table>
+        <thead>
+          <tr><th></th><th colspan="4" class="grp">Turn</th><th colspan="4" class="grp">Walk</th><th></th></tr>
+          <tr><th></th><th colspan="2">short</th><th colspan="2">long</th><th colspan="2">in map</th><th colspan="2">beyond map</th><th></th></tr>
+          <tr><th>Method</th><th>Kept&uarr;</th><th>LPIPS&darr;</th><th>Kept&uarr;</th><th>LPIPS&darr;</th><th>Kept&uarr;</th><th>LPIPS&darr;</th><th>Kept&uarr;</th><th>LPIPS&darr;</th><th>FVD&darr;</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>RGB KV cache (8 frames)</td><td>.30</td><td>.421</td><td>.01</td><td>.597</td><td>.00</td><td>.648</td><td>.00</td><td>.671</td><td>437</td></tr>
+          <tr><td>WorldMem</td><td>.46</td><td>.426</td><td>.43</td><td>.476</td><td>.10</td><td>.584</td><td>.02</td><td>.655</td><td>315</td></tr>
+          <tr><td>PERSIST</td><td class="second">.76</td><td class="best">.112</td><td class="second">.73</td><td class="best">.117</td><td class="second">.21</td><td class="second">.388</td><td class="second">.05</td><td class="second">.517</td><td>402</td></tr>
+          <tr><td>WorldWeaver</td><td>.10</td><td>.551</td><td>.04</td><td>.603</td><td>.00</td><td>.574</td><td>.00</td><td>.615</td><td>316</td></tr>
+          <tr class="sep"><td>Atlas (memory off)</td><td>.07</td><td>.243</td><td>.08</td><td>.264</td><td>.10</td><td>.392</td><td>.04</td><td>.592</td><td class="second">290</td></tr>
+          <tr class="ours"><td>Atlas (ours)</td><td class="best">1.00</td><td class="second">.161</td><td class="best">1.00</td><td class="second">.178</td><td class="best">.77</td><td class="best">.255</td><td class="best">.42</td><td class="best">.359</td><td class="best">160</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tcap"><b>Scripted revisit tests.</b> <i>Kept</i> checks whether the mob in the start view reappears with the same kind on return, and LPIPS compares the return view with the start view; each model is scored against its own start view. Atlas (memory off) is the final training stage retrained with memory withheld. Best in <b>bold</b>, second <u>underlined</u>.</p>
+
+    <h3>Robustness to walk distance</h3>
+    <div class="narrow" style="margin:0">
+      <p>We stress the memory by increasing how far the character walks before returning. From 16 blocks on, the start also leaves the map window, so it must be restored from memory alone. Atlas degrades gradually from .88 at 4 blocks to .25 at 36, while every baseline stays at or below .21. Past 36 blocks it levels off: <i>Kept</i> stays between .25 and .38 up to 128 blocks, far beyond the horizon seen in training.</p>
+    </div>
+    <div class="chart" role="img" aria-label="Kept by walk distance. Atlas: .88, .75, .69, .56, .44, .25, .38, .31, .31 at 4, 8, 12, 16, 24, 36, 64, 96 and 128 blocks. Best baseline: .21, .21, .21, .14, .00, .06 up to 36 blocks. Atlas memory off: .06, .19, .06, .06, .00, .06, .06, .06, .00.">
+      <svg id="distchart" viewBox="0 0 900 360"></svg>
+    </div>
+    <p class="tcap"><i>Kept</i> on walk tests grouped by how far the character walks before returning, 16 tests per distance. Baselines are not run past 36 blocks. Chance level: .06. Hover a point for its value.</p>
+
+    <h3>Ablations</h3>
+    <div class="tbl" style="max-width:640px">
+      <table>
+        <thead>
+          <tr><th></th><th colspan="2" class="grp">Turn</th><th colspan="2" class="grp">Walk</th></tr>
+          <tr><th>Variant</th><th>Kept&uarr;</th><th>LPIPS&darr;</th><th>Kept&uarr;</th><th>LPIPS&darr;</th></tr>
+        </thead>
+        <tbody>
+          <tr class="ours"><td>Atlas (full)</td><td class="best">.83</td><td class="best">.242</td><td class="best">.48</td><td class="second">.369</td></tr>
+          <tr><td>w/o memory</td><td>.04</td><td>.344</td><td>.06</td><td>.454</td></tr>
+          <tr><td>w/o context noise mask</td><td>.03</td><td>.351</td><td>.06</td><td>.455</td></tr>
+          <tr><td>w/o hard write cutoff</td><td class="second">.72</td><td class="second">.278</td><td class="second">.42</td><td>.387</td></tr>
+          <tr><td>w/o memory write gate</td><td>.06</td><td>.329</td><td>.02</td><td class="best">.361</td></tr>
+          <tr><td>w/o map, with memory</td><td>.04</td><td>.601</td><td>.00</td><td>.639</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tcap" style="max-width:900px">Walks in the map, short and long turns pooled. Each row removes one component, with the same initialization and the same budget (the first 7k steps of memory training). Removing memory drops <i>Kept</i> to .04 on turns, and removing the context noise mask is equally harmful (.03): with clean context frames, the model can reconstruct its targets from the context and never learns to read memory. Without the write gate, every cell in the window is overwritten at every frame, including cells the character cannot see, and stored mob identities are lost. Keeping memory but removing the map also fails.</p>
+
+    <h3>Explorations and tours</h3>
+    <div class="narrow" style="margin:0"><p>These explorations and tours return to places seen earlier. Here and in the clips below, <b>memory ablated</b> runs the same trained Atlas model with the same actions, without reading its memory and without retraining.</p></div>
+    <div class="grid g2">
+      <figure>
+        <div class="vid"><video data-src="static/videos/explore_1753.mp4" poster="static/posters/explore_1753.jpg" muted loop playsinline controls preload="none" width="694" height="608"></video></div>
+        <figcaption><b>32 s exploration.</b> Top: Atlas. Bottom: memory ablated.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/tour_3.mp4" poster="static/posters/tour_3.jpg" muted loop playsinline controls preload="none" width="694" height="608"></video></div>
+        <figcaption><b>A one-minute tour</b> that ends at the start pose. Top: Atlas. Bottom: memory ablated.</figcaption>
+      </figure>
+    </div>
+    <figure style="margin-top:26px">
+      <div class="vid"><video data-src="static/videos/all_methods_5.mp4" poster="static/posters/all_methods_5.jpg" muted loop playsinline controls preload="none" width="1340" height="344"></video></div>
+      <figcaption><b>Out and back.</b> The same 32 s route for Atlas, memory ablated, RGB KV cache and WorldMem, with the return frame held for 2 s at the end (34 s clip). First column: the start view.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="open-world">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Open-world exploration</h2>
+    <span class="rule"></span>
+    <p class="narrow keynum">Generation time stays constant at 0.57 s per frame over a 10-minute rollout on one GPU.</p>
+    <div class="narrow">
+      <p>The world memory has no fixed extent, since the model only sees positions relative to its window. We keep a 48&times;48 grid of 2&times;2&times;16 latent values on the GPU around the character and move cells that leave it to a store, from which they are loaded again on return. Cost per frame does not grow with rollout length: a 10-minute rollout (3000 latent frames, 4 sampling steps) runs at a constant 0.57&nbsp;s per frame on one GPU.</p>
+    </div>
+    <figure style="margin-top:22px">
+      <div class="vid"><video data-src="static/videos/open_world_long_1.mp4" poster="static/posters/open_world_long_1.jpg" muted loop playsinline controls preload="none" width="1150" height="702"></video></div>
+      <figcaption><b>160 s walk</b>, steered using only Atlas's own generated map. Right: the global map Atlas assembles from its generated map windows (blue: current window). Top: Atlas. Bottom: memory ablated.</figcaption>
+    </figure>
+    <div class="grid g2" style="margin-top:26px">
+      <figure>
+        <div class="vid"><video data-src="static/videos/open_world_10_minutes_full.mp4" poster="static/posters/open_world_10_minutes_full.jpg" muted loop playsinline controls preload="none" width="548" height="344"></video></div>
+        <figcaption><b>Ten-minute rollout, uncut.</b> The character laps a ring in a village for 12,000 frames at 20 fps. Longer-trained checkpoint, 4 sampling steps. On every lap the same house returns with its layout intact.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/open_world_laps_1.mp4" poster="static/posters/open_world_laps_1.jpg" muted loop playsinline controls preload="none" width="694" height="574"></video></div>
+        <figcaption><b>Eight laps</b> of a small square in a village. Top: Atlas. Bottom: memory ablated. Longer-trained checkpoint.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="dynamics">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Moving entities</h2>
+    <span class="rule"></span>
+    <p class="narrow keynum">91% of returning sheep keep their generated color, against 31% with the memory ablated.</p>
+    <div class="narrow">
+      <p>Stored frames are momentary observations of the world, so in dynamic scenes they become obsolete as soon as entities move. Our memory extends to dynamic scenes with one small addition: before each write, a learned local transport step uses consecutive generated maps to move memory codes along with moving entities, and the write gate keeps them until the entity is seen again. We train this variant on clips with moving sheep. On held-out clips, a sheep that leaves the view and returns keeps its generated color in 91% of returns, against 31% with memory ablated.</p>
+    </div>
+    <div class="grid g2" style="margin-top:22px">
+      <figure>
+        <div class="vid"><video data-src="static/videos/sheep_tracked_1.mp4" poster="static/posters/sheep_tracked_1.jpg" muted loop playsinline controls preload="none" width="694" height="838"></video></div>
+        <figcaption>Top: Atlas. Middle: the same frames, each sheep numbered in its color. Bottom: memory ablated.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/sheep_tracked_2.mp4" poster="static/posters/sheep_tracked_2.jpg" muted loop playsinline controls preload="none" width="694" height="838"></video></div>
+        <figcaption>Another held-out clip. A sheep marked &ldquo;returns&rdquo; is coming back into view: here the red sheep 3 and the pink sheep 2.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="shared">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Multiple characters</h2>
+    <span class="rule"></span>
+    <div class="narrow">
+      <p>Multiple characters can explore one shared world, each seeing it from its own position. Each generates its own view and map, and since all read and write the same memory, what one has seen is available to the others. Memory is never shared between characters during training: each training clip has its own memory, and sharing is applied only at inference.</p>
+    </div>
+    <div class="grid g2" style="margin-top:22px">
+      <figure>
+        <div class="vid"><video data-src="static/videos/fig1_multiplayer.mp4" poster="static/posters/fig1_multiplayer.jpg" muted loop playsinline controls preload="none" width="656" height="608"></video></div>
+        <figcaption><b>Two characters swap places.</b> Left: shared memory. Right: separate memories.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/sequential_swap_3.mp4" poster="static/posters/sequential_swap_3.jpg" muted loop playsinline controls preload="none" width="656" height="608"></video></div>
+        <figcaption><b>One after the other.</b> B sets off once A has reached B's start. Left: shared memory. Right: separate memories.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="more-applications">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>More applications</h2>
+    <span class="rule"></span>
+    <h3 style="margin-top:8px">Natural terrain</h3>
+    <div class="narrow" style="margin:0">
+      <p>We also apply the recipe to villages on natural terrain in six biomes, including desert, savanna and taiga, using an earlier checkpoint of the natural-terrain run. Here the view is limited to what lies in the local map window: the game's fog ends the view at the window's edge (16 blocks), so every visible part of the scene is also on the map. On 169 revisit tests in 21 held-out worlds, memory brings the return view closer to the start view than with memory ablated in 80% of tests (LPIPS .345 vs .443), with a gain in every biome. Without memory, the view often collapses into a blurred close-up, which accounts for part of this gap.</p>
+    </div>
+    <div class="grid g2">
+      <figure>
+        <div class="vid"><video data-src="static/videos/return_probe_1_desert.mp4" poster="static/posters/return_probe_1_desert.jpg" muted loop playsinline controls preload="none" width="812" height="344"></video></div>
+        <figcaption><b>Desert.</b> Columns: start, Atlas, memory ablated.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/return_probe_2_taiga.mp4" poster="static/posters/return_probe_2_taiga.jpg" muted loop playsinline controls preload="none" width="812" height="344"></video></div>
+        <figcaption><b>Taiga.</b> Columns: start, Atlas, memory ablated.</figcaption>
+      </figure>
+      </div>
+    <h3>Memory Maze</h3>
+    <div class="narrow" style="margin:0">
+      <p>Memory Maze (Pasukonis et al., ICLR 2023) is a 3D maze with colored buttons that an agent has to remember. We train the same recipe on recorded walks through 9&times;9 mazes. The map shows the walls, the buttons and the character, but no colors, so a button's color can only be restored from memory. Each test walk starts from one recorded frame in a held-out maze, looks at a button, walks away so it leaves the view, and comes back.</p>
+    </div>
+    <div class="grid g2">
+      <figure>
+        <div class="vid"><video data-src="static/videos/maze_1_button.mp4" poster="static/posters/maze_1_button.jpg" muted loop playsinline controls preload="none" width="694" height="574"></video></div>
+        <figcaption>The red button keeps its color. Top: Atlas. Bottom: memory ablated.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/maze_3_button.mp4" poster="static/posters/maze_3_button.jpg" muted loop playsinline controls preload="none" width="694" height="574"></video></div>
+        <figcaption>The blue button keeps its color. Top: Atlas. Bottom: memory ablated, where it returns green.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="limitations">
+  <div class="wrap">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Limitations</h2>
+    <span class="rule"></span>
+    <div class="narrow">
+      <p>Atlas is trained with maps and visibility labels rendered from the game engine, which real videos do not provide. At inference it needs neither, but applying it to real scenes would require maps from reconstruction. Atlas remembers what is anchored in the map. Content without a distinct map feature, such as paths, is not retained reliably, and the map's extent bounds what can be remembered, so distant background such as mountains is lost. Larger maps or dedicated background memory could address this.</p>
+      <p>Appearance is written to memory through view&ndash;map correspondences that emerge implicitly during joint diffusion. This can confuse similar identities, <i>e.g.</i>, horses and mules, and may not suffice for more complex visuals. Distant entities cover few pixels, so a misrendered far-away entity can overwrite its memory with the wrong content. Finally, dynamics are only updated where maps are generated, <i>i.e.</i>, around characters, and preserving the identity of moving entities becomes harder in complex scenes with fewer direct revisits.</p>
+    </div>
+    <div class="grid g2" style="margin-top:22px;align-items:start">
+      <figure>
+        <div class="vid"><video data-src="static/videos/failure_3_walk_in_map.mp4" poster="static/posters/failure_3_walk_in_map.jpg" muted loop playsinline controls preload="none" width="548" height="344"></video></div>
+        <figcaption><b>Wrong mob on return.</b> After a walk in the map, the polar bear in the start view returns as a llama. Columns: start view, Atlas.</figcaption>
+      </figure>
+      <figure>
+        <div class="vid"><video data-src="static/videos/tour_xl_3_failure.mp4" poster="static/posters/tour_xl_3_failure.jpg" muted loop playsinline controls preload="none" width="958" height="574"></video></div>
+        <figcaption><b>A 140 s tour.</b> Mobs that come very close to the camera lose their shape: a red mob at 2:04 and a white mob at 2:15 smear into blobs. Top: Atlas. Bottom: memory ablated.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="abstract">
+  <div class="wrap narrow">
+    <div class="kicker"><span class="wp"></span></div>
+    <h2>Abstract</h2>
+    <span class="rule"></span>
+    <p>Recent developments in video world modeling allow for interactive exploration of generated environments. However, those models struggle to maintain a consistent memory of the world: when returning to a previously explored area, they generate a different world from the one observed before. Retrieving past frames only partially solves this issue as its cost grows with generation length rather than world size, and stored frames become stale as the world changes.</p>
+    <p>We propose Atlas to learn an implicit, map-grounded world memory. Atlas jointly generates the first-person view and an abstract top-down map of the world, conditioned on an expandable memory that spans the explored world. Because the model generates its own map, memory cells can be tied to map locations, so the memory is read and updated recurrently by location rather than by time.</p>
+    <p>On Minecraft villages, Atlas outperforms baselines based on frame retrieval, 3D world states and latent registers, restoring the identity of the mob seen before in 77% of returns within the map, against at most 21% for the baselines. We further show that Atlas extends to dynamic scenes, updating its memory as the world changes. Anchored to the map, the same memory can also be shared between multiple characters.</p>
+  </div>
+</section>
+<section id="bibtex">
+  <div class="wrap narrow">
+    <div class="bibhead"><h2 style="margin:0;text-align:left">BibTeX</h2><button class="copy" id="copybib" type="button">Copy</button></div>
+<pre id="bib">@article{pondaven2026atlas,
+  title   = {Atlas: Persistent Spatial Memory for Map-Grounded World Generation},
+  author  = {Alexander Pondaven and Jenny Seidenschwarz and Sirish Srinivasan and Philip Torr and Jeffrey Hawke and Fabio Pizzati and Jesse Allardice},
+  journal = {arXiv preprint arXiv:2612.35528},
+  year    = {2026}
+}</pre>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <svg class="rose" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 L57 43 L96 50 L57 57 L50 96 L43 57 L4 50 L43 43Z" fill="none" stroke="#8a8070" stroke-width="2"/><path d="M50 4 L57 43 L50 50Z M96 50 L57 57 L50 50Z M50 96 L43 57 L50 50Z M4 50 L43 43 L50 50Z" fill="#b8322b"/></svg>
+    All videos are generated by the models, except where a column is labeled as the start view or the recording.<br>
+    Page layout inspired by <a href="https://github.com/nerfies/nerfies.github.io">Nerfies</a>. Licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+  </div>
+</footer>
+
+<script>
+(function(){
+  // Load and play each video only while it is on screen.
+  var vids=[].slice.call(document.querySelectorAll('video[data-src]'));
+  function load(v){ if(!v.src){ v.src=v.getAttribute('data-src'); } }
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        var v=e.target;
+        if(e.isIntersecting){ load(v); var p=v.play(); if(p&&p.catch){p.catch(function(){});} }
+        else if(!v.paused){ v.pause(); }
+      });
+    },{rootMargin:'200px 0px',threshold:0.15});
+    vids.forEach(function(v){io.observe(v);});
+  } else { vids.forEach(function(v){load(v);v.autoplay=true;}); }
+
+  // Copy BibTeX.
+  var b=document.getElementById('copybib');
+  b.addEventListener('click',function(){
+    var t=document.getElementById('bib').textContent;
+    function done(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';},1500);}
+    function sel(){var r=document.createRange();r.selectNodeContents(document.getElementById('bib'));var s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Selected';}
+    try{navigator.clipboard.writeText(t).then(done,sel);}catch(e){sel();}
+  });
+
+  // Kept-by-distance chart.
+  var NS='http://www.w3.org/2000/svg', svg=document.getElementById('distchart');
+  var X=[4,8,12,16,24,36,64,96,128];
+  var S=[
+    {name:'Atlas',color:'#b8322b',w:2.5,y:[.88,.75,.69,.56,.44,.25,.38,.31,.31]},
+    {name:'Best baseline',color:'#2f6f8f',w:2,y:[.21,.21,.21,.14,.00,.06],who:['PERSIST','PERSIST','PERSIST','PERSIST','all baselines','WorldMem']},
+    {name:'Atlas (memory off)',color:'#8c8576',w:2,dash:'5 4',y:[.06,.19,.06,.06,.00,.06,.06,.06,.00]}
+  ];
+  var L=56,R=150,T=24,B=58,W=900,H=360,pw=W-L-R,ph=H-T-B;
+  function xp(i){return L+pw*(i+0.5)/X.length;}
+  function yp(v){return T+ph*(1-v);}
+  function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e;}
+  function tx(x,y,s,a){var e=el('text',Object.assign({x:x,y:y,'font-size':13,fill:'#4f483d'},a||{}));e.textContent=s;return e;}
+  // regions
+  var regs=[[0,3,'in map'],[3,6,'beyond map'],[6,9,'long walks']];
+  regs.forEach(function(r,k){
+    var x0=L+pw*r[0]/X.length,x1=L+pw*r[1]/X.length;
+    if(k%2===0) el('rect',{x:x0,y:T,width:x1-x0,height:ph,fill:'#efe7d3'});
+    tx((x0+x1)/2,T-8,r[2],{'text-anchor':'middle','font-size':12,fill:'#8a8070'});
+  });
+  [0,.25,.5,.75,1].forEach(function(v){
+    el('line',{x1:L,x2:L+pw,y1:yp(v),y2:yp(v),stroke:'#e3d9c3','stroke-width':1});
+    tx(L-10,yp(v)+4,v===0?'0':v===1?'1':String(v).replace('0.','.'),{'text-anchor':'end','font-size':12,fill:'#8a8070'});
+  });
+  el('line',{x1:L,x2:L+pw,y1:yp(0.0625),y2:yp(0.0625),stroke:'#8a8070','stroke-width':1,'stroke-dasharray':'2 3'});
+  tx((xp(2)+xp(3))/2,yp(0.0625)+15,'chance (.06)',{'font-size':11.5,fill:'#8a8070','text-anchor':'middle'});
+  X.forEach(function(x,i){tx(xp(i),T+ph+20,String(x),{'text-anchor':'middle','font-size':12.5});});
+  tx(L+pw/2,H-12,'blocks walked away from the start',{'text-anchor':'middle','font-size':13,fill:'#4f483d'});
+  tx(16,T+ph/2,'Kept',{'text-anchor':'middle','font-size':13,transform:'rotate(-90 16 '+(T+ph/2)+')'});
+  var tip=el('g',{'pointer-events':'none',visibility:'hidden'});
+  var tipr=el('rect',{rx:6,fill:'#2a2620',height:24},tip), tipt=el('text',{fill:'#fff','font-size':12.5},tip);
+  S.slice().reverse().forEach(function(s){
+    var d=s.y.map(function(v,i){return (i?'L':'M')+xp(i)+' '+yp(v);}).join(' ');
+    var pth=el('path',{d:d,fill:'none',stroke:s.color,'stroke-width':s.w,'stroke-linejoin':'round','stroke-linecap':'round'});
+    if(!s.dash){pth.setAttribute('class','ln');pth.style.setProperty('--len',Math.ceil(pth.getTotalLength()));}else{pth.setAttribute('stroke-dasharray',s.dash);}
+    s.y.forEach(function(v,i){
+      el('circle',{cx:xp(i),cy:yp(v),r:4.5,fill:s.color,stroke:'#fbf8f0','stroke-width':2});
+      var hit=el('circle',{cx:xp(i),cy:yp(v),r:13,fill:'transparent',style:'cursor:default'});
+      hit.addEventListener('mouseenter',function(){
+        var lab=s.name+(s.who?' ('+s.who[i]+')':'')+', '+X[i]+' blocks: '+v.toFixed(2).replace(/^0/,'');
+        tipt.textContent=lab; var w=tipt.getComputedTextLength()+16;
+        var x=Math.min(Math.max(xp(i)-w/2,4),W-w-4), y=yp(v)-36; if(y<2)y=yp(v)+14;
+        tipr.setAttribute('x',x);tipr.setAttribute('y',y);tipr.setAttribute('width',w);
+        tipt.setAttribute('x',x+8);tipt.setAttribute('y',y+16);tip.setAttribute('visibility','visible');
+      });
+      hit.addEventListener('mouseleave',function(){tip.setAttribute('visibility','hidden');});
+    });
+    var li=s.y.length-1; var anchor=s.name==='Best baseline'?'middle':'start';
+    tx(xp(li)+(s.name==='Best baseline'?0:12),yp(s.y[li])+(s.name==='Best baseline'?-12:s.name==='Atlas'?4:-6),s.name,{'font-size':12.5,'font-weight':600,fill:s.color,'text-anchor':anchor});
+  });
+  svg.appendChild(tip);
+})();
+</script>
+<script>
+(function(){
+  var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // reveal on scroll
+  var R=[].slice.call(document.querySelectorAll('section .narrow > p, section > .wrap > p, figure, .tbl, .chart, .mlist > div, .stat, section h3, .tcap'));
+  R.forEach(function(e){e.classList.add('reveal');});
+  var secs=[].slice.call(document.querySelectorAll('section'));
+  function countUp(el){var to=+el.getAttribute('data-to'),t0=null;if(reduce){el.textContent=to;return;}
+    function f(ts){t0=t0||ts;var k=Math.min(1,(ts-t0)/1300);el.textContent=Math.round(to*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(f);}requestAnimationFrame(f);}
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');
+      [].forEach.call(e.target.querySelectorAll?e.target.querySelectorAll('[data-to]'):[],countUp);io.unobserve(e.target);}});},{rootMargin:'0px 0px -8% 0px',threshold:.08});
+    R.forEach(function(e){io.observe(e);}); secs.forEach(function(e){io.observe(e);});
+  } else {R.concat(secs).forEach(function(e){e.classList.add('in');});}
+  // route progress + current section in the nav
+  var bar=document.getElementById('progbar'),links=[].slice.call(document.querySelectorAll('nav.toc a')),tg=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
+  var ticking=false;
+  function upd(){ticking=false;var h=document.documentElement,max=h.scrollHeight-innerHeight;bar.style.width=(max>0?100*scrollY/max:0)+'%';
+    var cur=-1;tg.forEach(function(t,i){if(t&&t.getBoundingClientRect().top<innerHeight*.35)cur=i;});
+    links.forEach(function(a,i){a.classList.toggle('here',i===cur);});
+    if(cur!==window.__navCur){window.__navCur=cur;var h=links[cur],w=h&&h.parentNode;
+      if(w&&w.scrollWidth>w.clientWidth+2){var x=h.offsetLeft-(w.clientWidth-h.offsetWidth)/2;w.scrollTo({left:Math.max(0,x),behavior:'smooth'});}}}
+  addEventListener('scroll',function(){if(!ticking){ticking=true;requestAnimationFrame(upd);}},{passive:true});upd();
+})();
+</script>
+<script>
+// Cover illustration in the style of the paper's teaser: a top-down Minecraft-like village revealed block by block
+// as a character explores it. Purple-pink route, view cone, blue map window (read), yellow memory cells (written),
+// numbered waypoints with the generated local map (grey, Atlas map style), tick = return to a seen place.
+// Procedural drawing, not model output.
+(function(){
+  var cv=document.getElementById('mapcv'); if(!cv||!cv.getContext) return;
+  var ctx=cv.getContext('2d');
+  var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var PIX='"Pixelify Sans","Silkscreen",ui-monospace,monospace';
+  var W,H,DPR,BS,cols,rows,wide,base,rev,rctx,labels,world,mapc,samp,cum,L,occ,explored,fresh,mobs;
+  var sDist=0,last=0,tAcc=0,nextWrite=0,flashes=[],lastWrite={},trail=[],pins=[],panel=null,nextPanel=4,running=false,visible=true,firstPos=null;
+
+  function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  function mk(w,h){var c=document.createElement('canvas');c.width=w;c.height=h;return c;}
+  function cr(p0,p1,p2,p3,t){var t2=t*t,t3=t2*t;return [0,1].map(function(k){return .5*(2*p1[k]+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3);});}
+  function edge(pts,lev,va,vb,ax,ay,bx,by){if((va-lev)*(vb-lev)<0){var t=(lev-va)/(vb-va);pts.push([ax+(bx-ax)*t,ay+(by-ay)*t]);}}
+  function rr(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);}
+  function shade(hex,f){var n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;r=Math.max(0,Math.min(255,r*f|0));g=Math.max(0,Math.min(255,g*f|0));b=Math.max(0,Math.min(255,b*f|0));return 'rgb('+r+','+g+','+b+')';}
+
+  // 0 grass 1 path 2 roof 3 leaves 4 water 5 farmland 6 bell 7 hay 8 trunk(unused) 9 cobble
+  function build(){
+    var r=cv.getBoundingClientRect(); DPR=Math.min(window.devicePixelRatio||1,2);
+    W=Math.max(320,Math.round(r.width)); H=Math.max(240,Math.round(r.height));
+    cv.width=W*DPR; cv.height=H*DPR; wide=W>=900;
+    BS=wide?9:6; cols=Math.ceil(W/BS)+1; rows=Math.ceil(H/BS)+1;
+    var R=rng(11), id=function(x,y){return y*cols+x;};
+    var wp=wide?[[.56,.34],[.64,.18],[.80,.15],[.91,.32],[.84,.52],[.68,.52],[.58,.66],[.66,.84],[.84,.86],[.93,.68],[.80,.42],[.63,.42]]
+              :[[.12,.30],[.30,.14],[.55,.20],[.70,.42],[.86,.30],[.90,.62],[.70,.84],[.45,.78],[.30,.56],[.16,.70]];
+    wp=wp.map(function(p){return [p[0]*W/BS,p[1]*H/BS];});
+    samp=[]; var n=wp.length,i,k,x,y;
+    for(i=0;i<n;i++){var p0=wp[(i-1+n)%n],p1=wp[i],p2=wp[(i+1)%n],p3=wp[(i+2)%n];for(k=0;k<40;k++)samp.push(cr(p0,p1,p2,p3,k/40));}
+    cum=[0]; for(i=1;i<=samp.length;i++){var a=samp[i-1],b=samp[i%samp.length];cum.push(cum[i-1]+Math.hypot(b[0]-a[0],b[1]-a[1]));}
+    L=cum[cum.length-1];
+    occ=new Uint8Array(cols*rows); explored=new Uint8Array(cols*rows); fresh=[];
+    function stamp(x,y,rad,v){for(var dy=-2;dy<=2;dy++)for(var dx=-2;dx<=2;dx++){var X=Math.round(x+dx),Y=Math.round(y+dy);if(X>=0&&Y>=0&&X<cols&&Y<rows&&Math.hypot(X-x,Y-y)<=rad)occ[id(X,Y)]=v;}}
+    samp.forEach(function(p){stamp(p[0],p[1],1.25,1);});
+    for(i=0;i<(wide?5:3);i++){var s0=samp[Math.floor(R()*samp.length)],ang=R()*Math.PI*2,len=7+R()*10;for(var t=0;t<len;t+=.5)stamp(s0[0]+Math.cos(ang)*t,s0[1]+Math.sin(ang)*t,.9,1);}
+    var bell=samp[0]; for(y=-2;y<=2;y++)for(x=-2;x<=2;x++){var X=Math.round(bell[0])+x,Y=Math.round(bell[1])+y;if(X>=0&&Y>=0&&X<cols&&Y<rows)occ[id(X,Y)]=9;} occ[id(Math.round(bell[0]),Math.round(bell[1]))]=6;
+    var dist=new Int16Array(cols*rows).fill(999),q=[];
+    for(i=0;i<occ.length;i++)if(occ[i]===1||occ[i]===9||occ[i]===6){dist[i]=0;q.push(i);}
+    for(var h=0;h<q.length;h++){var c=q[h],cx=c%cols,cy=(c/cols)|0;[[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){var X=cx+d[0],Y=cy+d[1];if(X<0||Y<0||X>=cols||Y>=rows)return;var j=id(X,Y);if(dist[j]>dist[c]+1){dist[j]=dist[c]+1;q.push(j);}});}
+    function free(x0,y0,w,h,m){for(var y=y0-m;y<y0+h+m;y++)for(var x=x0-m;x<x0+w+m;x++){if(x<0||y<0||x>=cols||y>=rows)return false;if(occ[id(x,y)]!==0)return false;}return true;}
+    function fill(x0,y0,w,h,v){for(var y=y0;y<y0+h;y++)for(var x=x0;x<x0+w;x++)occ[id(x,y)]=v;}
+    function dmin(x0,y0,w,h){var d=999;for(var y=y0;y<y0+h;y++)for(var x=x0;x<x0+w;x++)d=Math.min(d,dist[id(x,y)]);return d;}
+    for(var tries=0;tries<200;tries++){var px=R()*cols,py=R()*rows,rx=3+R()*3,ry=2.5+R()*2,ok=true;if(wide&&px<cols*.52)continue;
+      for(y=Math.floor(py-ry-2);y<=py+ry+2&&ok;y++)for(x=Math.floor(px-rx-2);x<=px+rx+2;x++){if(x<0||y<0||x>=cols||y>=rows||occ[id(x,y)]!==0||dist[id(x,y)]<3){ok=false;break;}}
+      if(!ok)continue;for(y=Math.floor(py-ry);y<=py+ry;y++)for(x=Math.floor(px-rx);x<=px+rx;x++)if(((x-px)/rx)*((x-px)/rx)+((y-py)/ry)*((y-py)/ry)<=1)occ[id(x,y)]=4;break;}
+    var houses=[];
+    for(tries=0;tries<1500;tries++){var w=5+Math.floor(R()*4),hh=4+Math.floor(R()*4),x0=Math.floor(R()*(cols-w)),y0=Math.floor(R()*(rows-hh));
+      if(!free(x0,y0,w,hh,1))continue;var d=dmin(x0,y0,w,hh);if(d<2||d>3)continue;fill(x0,y0,w,hh,2);houses.push([x0,y0,w,hh]);}
+    for(tries=0;tries<300;tries++){w=5+Math.floor(R()*5);hh=4+Math.floor(R()*3);x0=Math.floor(R()*(cols-w));y0=Math.floor(R()*(rows-hh));
+      if(!free(x0,y0,w,hh,1))continue;d=dmin(x0,y0,w,hh);if(d<2||d>6)continue;fill(x0,y0,w,hh,5);for(x=x0+2;x<x0+w;x+=3)for(y=y0;y<y0+hh;y++)occ[id(x,y)]=4;if(tries%2)break;}
+    for(i=0;i<(wide?7:4);i++){for(tries=0;tries<80;tries++){x0=Math.floor(R()*(cols-2));y0=Math.floor(R()*(rows-2));if(free(x0,y0,2,2,0)&&dist[id(x0,y0)]>=1&&dist[id(x0,y0)]<=3){fill(x0,y0,2,2,7);break;}}}
+    for(i=0;i<(wide?26:14);i++){for(tries=0;tries<60;tries++){x0=Math.floor(R()*(cols-3));y0=Math.floor(R()*(rows-3));if(free(x0,y0,3,3,0)&&dist[id(x0,y0)]>=3){fill(x0,y0,3,3,3);if(R()<.5)occ[id(x0+1,y0-1>=0?y0-1:y0)]=occ[id(x0+1,y0-1>=0?y0-1:y0)]||3;break;}}}
+    mobs=[];for(i=0;i<(wide?14:8);i++){for(tries=0;tries<60;tries++){x=Math.floor(R()*cols);y=Math.floor(R()*rows);if(occ[id(x,y)]===0&&dist[id(x,y)]>=1&&dist[id(x,y)]<=7){mobs.push([x,y,['#f2f0ea','#6b4a2e','#e9a7b8','#3a3a3a'][Math.floor(R()*4)]]);break;}}}
+
+    // ---- base: parchment, contours, grid
+    base=mk(cv.width,cv.height); var b=base.getContext('2d');
+    b.fillStyle='#f3ecdb';b.fillRect(0,0,base.width,base.height); b.scale(DPR,DPR);
+    var grd=b.createRadialGradient(W*.66,H*.5,0,W*.66,H*.5,Math.max(W,H)*.8);grd.addColorStop(0,'rgba(255,250,235,0)');grd.addColorStop(1,'rgba(170,135,80,.15)');b.fillStyle=grd;b.fillRect(0,0,W,H);
+    var step=10,gx=Math.ceil(W/step)+1,gy=Math.ceil(H/step)+1,F=new Float32Array(gx*gy);
+    for(y=0;y<gy;y++)for(x=0;x<gx;x++){var X2=x*step,Y2=y*step;F[y*gx+x]=Math.sin(X2*.0105+1.3)*Math.cos(Y2*.013)+.6*Math.sin((X2+Y2)*.006)+.45*Math.cos(X2*.004-Y2*.011+2);}
+    b.lineWidth=1;
+    for(var lev=-1.6;lev<=1.6;lev+=.2){b.strokeStyle=Math.abs(lev%0.8)<.01?'rgba(130,100,55,.24)':'rgba(130,100,55,.12)';b.beginPath();
+      for(y=0;y<gy-1;y++)for(x=0;x<gx-1;x++){var v0=F[y*gx+x],v1=F[y*gx+x+1],v2=F[(y+1)*gx+x+1],v3=F[(y+1)*gx+x],pts=[];X2=x*step;Y2=y*step;
+        edge(pts,lev,v0,v1,X2,Y2,X2+step,Y2);edge(pts,lev,v1,v2,X2+step,Y2,X2+step,Y2+step);edge(pts,lev,v2,v3,X2+step,Y2+step,X2,Y2+step);edge(pts,lev,v3,v0,X2,Y2+step,X2,Y2);
+        if(pts.length>=2){b.moveTo(pts[0][0],pts[0][1]);b.lineTo(pts[1][0],pts[1][1]);} if(pts.length===4){b.moveTo(pts[2][0],pts[2][1]);b.lineTo(pts[3][0],pts[3][1]);}}
+      b.stroke();}
+    var G=16*BS; b.strokeStyle='rgba(90,70,40,.12)';b.setLineDash([3,5]);b.beginPath();
+    for(x=G;x<W;x+=G){b.moveTo(x,0);b.lineTo(x,H);} for(y=G;y<H;y+=G){b.moveTo(0,y);b.lineTo(W,y);} b.stroke();b.setLineDash([]);
+
+    // ---- world: textured blocks (Minecraft-like top view)
+    world=mk(cv.width,cv.height); var wc=world.getContext('2d'); wc.scale(DPR,DPR);
+    var R3=rng(3);
+    function tex(x,y,base,var1,dots){var X=x*BS,Y=y*BS;wc.fillStyle=shade(base,.94+R3()*.12);wc.fillRect(X,Y,BS,BS);
+      var p=Math.max(1,Math.round(BS/4));for(var k=0;k<dots;k++){wc.fillStyle=shade(var1,.85+R3()*.3);wc.fillRect(X+Math.floor(R3()*4)*p,Y+Math.floor(R3()*4)*p,p,p);}}
+    for(y=0;y<rows;y++)for(x=0;x<cols;x++){var v=occ[id(x,y)];
+      if(v===0)tex(x,y,'#6aa84f','#4f8a3a',3);
+      else if(v===1)tex(x,y,'#b59660','#8c7140',3);
+      else if(v===9||v===6)tex(x,y,'#8f8f8f','#6b6b6b',4);
+      else if(v===4)tex(x,y,'#3f76e4','#5b8ff0',2);
+      else if(v===5)tex(x,y,'#6b4a2b','#4d3420',3);
+      else if(v===7){tex(x,y,'#d6b43a','#a8862a',3);}
+      else if(v===3)tex(x,y,'#2f6b25','#244f1d',4);
+      else if(v===2)tex(x,y,'#9c7a4a','#7a5c34',1);}
+    // farmland crop rows
+    for(y=0;y<rows;y++)for(x=0;x<cols;x++)if(occ[id(x,y)]===5){wc.fillStyle='rgba(120,190,60,.85)';var p=Math.max(1,BS/4);wc.fillRect(x*BS+p,y*BS+p,BS-2*p,p);wc.fillRect(x*BS+p,y*BS+2.5*p,BS-2*p,p*.8);}
+    // roofs: plank stripes + ridge + shadow
+    houses.forEach(function(hs){var x=hs[0]*BS,y=hs[1]*BS,w=hs[2]*BS,h=hs[3]*BS,hor=w>=h;
+      wc.fillStyle='rgba(0,0,0,.22)';wc.fillRect(x+BS*.4,y+h,w,BS*.4);wc.fillRect(x+w,y+BS*.4,BS*.4,h);
+      wc.strokeStyle='rgba(70,48,22,.55)';wc.lineWidth=1;
+      for(var k=1;k<(hor?hs[3]:hs[2])*2;k++){wc.beginPath();if(hor){wc.moveTo(x,y+k*BS/2);wc.lineTo(x+w,y+k*BS/2);}else{wc.moveTo(x+k*BS/2,y);wc.lineTo(x+k*BS/2,y+h);}wc.stroke();}
+      wc.fillStyle='rgba(255,230,180,.18)';if(hor)wc.fillRect(x,y,w,h/2);else wc.fillRect(x,y,w/2,h);
+      wc.fillStyle='#5d4022';if(hor)wc.fillRect(x,y+h/2-1.5,w,3);else wc.fillRect(x+w/2-1.5,y,3,h);
+      wc.strokeStyle='#3b2a16';wc.lineWidth=1.5;wc.strokeRect(x+.5,y+.5,w-1,h-1);});
+    // hay bale bands, leaves highlight, bell
+    for(y=0;y<rows;y++)for(x=0;x<cols;x++){var vv=occ[id(x,y)];
+      if(vv===7){wc.fillStyle='#8a3b2a';wc.fillRect(x*BS,y*BS+BS*.4,BS,BS*.2);}
+      if(vv===3&&(x+y)%3===0){wc.fillStyle='rgba(120,200,90,.35)';wc.fillRect(x*BS+1,y*BS+1,BS/2,BS/2);} }
+    wc.fillStyle='#e7b928';wc.fillRect(Math.round(bell[0])*BS+1,Math.round(bell[1])*BS+1,BS-2,BS-2);wc.strokeStyle='#5a4310';wc.strokeRect(Math.round(bell[0])*BS+1.5,Math.round(bell[1])*BS+1.5,BS-3,BS-3);
+    // mobs
+    mobs.forEach(function(m){var X=m[0]*BS,Y=m[1]*BS;wc.fillStyle='rgba(0,0,0,.25)';wc.fillRect(X+2,Y+2,BS,BS*.7);wc.fillStyle=m[2];wc.fillRect(X,Y,BS,BS*.7);wc.fillStyle='rgba(0,0,0,.65)';wc.fillRect(X+BS*.7,Y+BS*.1,BS*.3,BS*.5);});
+
+    // ---- grey map style (Atlas generated map), 1 px per block
+    mapc=mk(cols,rows); var mc=mapc.getContext('2d'),img=mc.createImageData(cols,rows);
+    var MC={0:[250,250,250],1:[222,222,222],2:[120,120,120],3:[185,185,185],4:[200,208,214],5:[205,205,205],6:[70,70,70],7:[160,160,160],9:[200,200,200]};
+    for(i=0;i<occ.length;i++){var col=MC[occ[i]]||MC[0];img.data[i*4]=col[0];img.data[i*4+1]=col[1];img.data[i*4+2]=col[2];img.data[i*4+3]=255;}
+    mobs.forEach(function(m){var j=id(m[0],m[1])*4;img.data[j]=img.data[j+1]=img.data[j+2]=20;});
+    mc.putImageData(img,0,0);
+
+    rev=mk(cv.width,cv.height);rctx=rev.getContext('2d');rctx.setTransform(DPR,0,0,DPR,0,0);
+    labels=mk(cv.width,cv.height);var lc=labels.getContext('2d');lc.scale(DPR,DPR);
+    lc.font='500 10px "IBM Plex Mono",ui-monospace,monospace';lc.fillStyle='rgba(70,55,35,.6)';lc.textBaseline='top';
+    var A='ABCDEFGHIJKLMNOPQRSTUVWXYZ';for(x=0,i=0;x<W;x+=G,i++)lc.fillText(A[i%26],x+G/2-3,22);for(y=0,i=1;y<H;y+=G,i++)lc.fillText(String(i),22,y+G/2-5);
+    flashes=[];lastWrite={};trail=[];pins=[];panel=null;nextPanel=4;firstPos=null;
+  }
+
+  function at(s){s=((s%L)+L)%L;var lo=0,hi=cum.length-1;while(hi-lo>1){var m=(lo+hi)>>1;if(cum[m]<=s)lo=m;else hi=m;}
+    var a=samp[lo],b=samp[(lo+1)%samp.length],t=(s-cum[lo])/((cum[lo+1]-cum[lo])||1);return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];}
+  var FOV=1.2,RANGE=17;
+  function state(time){var p=at(sDist),q=at(sDist+1.5);var mv=Math.atan2(q[1]-p[1],q[0]-p[0]);var look=.55*Math.sin(time*.55)+.25*Math.sin(time*1.7+1);return {p:p,hd:mv+look};}
+  function inView(st,x,y,rng){var dx=x+.5-st.p[0],dy=y+.5-st.p[1],d=Math.hypot(dx,dy);if(d<2.2)return true;if(d>rng)return false;var a=Math.atan2(dy,dx)-st.hd;a=Math.atan2(Math.sin(a),Math.cos(a));return Math.abs(a)<=FOV/2;}
+
+  function reveal(st,now,quiet){var x0=Math.max(0,Math.floor(st.p[0]-RANGE)),x1=Math.min(cols-1,Math.ceil(st.p[0]+RANGE)),y0=Math.max(0,Math.floor(st.p[1]-RANGE)),y1=Math.min(rows-1,Math.ceil(st.p[1]+RANGE));
+    for(var y=y0;y<=y1;y++)for(var x=x0;x<=x1;x++){var j=y*cols+x;if(explored[j])continue;if(!inView(st,x,y,RANGE))continue;explored[j]=1;
+      rctx.drawImage(world,x*BS*DPR,y*BS*DPR,BS*DPR,BS*DPR,x*BS,y*BS,BS,BS);if(!quiet)fresh.push([x,y,now]);}}
+
+  function write(st,now){var ret=0,cx=Math.floor(st.p[0]/2)*2,cy=Math.floor(st.p[1]/2)*2;
+    for(var y=cy-16;y<cy+16;y+=2)for(var x=cx-16;x<cx+16;x+=2){if(!inView(st,x+.5,y+.5,RANGE))continue;var key=x+','+y;if(lastWrite[key]&&now-lastWrite[key]>9)ret++;lastWrite[key]=now;flashes.push([x,y,now]);}
+    var isRet=ret>14;
+    if(isRet&&(!panel||now-panel.t>3.2)||now>=nextPanel){panel={t:now,p:st.p.slice(),hd:st.hd,ret:isRet,n:pins.length+1};pins.push({p:st.p.slice(),n:panel.n,ret:isRet});if(pins.length>7)pins.shift();nextPanel=now+5.5;}}
+
+  function head(c,x,y,s){var u=s/8;c.fillStyle='#222';c.fillRect(x-s/2-1.5,y-s/2-1.5,s+3,s+3);
+    var P=['HHHHHHHH','HHHHHHHH','HSSSSSSH','SSSSSSSS','SWESSEWS','SSSSSSSS','SSMMMMSS','SSSSSSSS'],C={H:'#4a2f1a',S:'#c99872',W:'#f4f4f4',E:'#3a4a8a',M:'#7a4630'};
+    for(var r=0;r<8;r++)for(var q=0;q<8;q++){c.fillStyle=C[P[r][q]];c.fillRect(x-s/2+q*u,y-s/2+r*u,u+.3,u+.3);}}
+  function pin(c,x,y,n){c.fillStyle='#1d1d1d';c.beginPath();c.arc(x,y,10,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=2;c.stroke();
+    c.fillStyle='#fff';c.font='600 12px '+PIX;c.textAlign='center';c.textBaseline='middle';c.fillText(String(n),x,y+.5);c.textAlign='left';}
+  function tag(c,x,y,txt,bg,fg){c.font='500 13px '+PIX;var w=c.measureText(txt).width+16;c.fillStyle=bg;rr(c,x,y,w,22,6);c.fill();c.strokeStyle='rgba(0,0,0,.55)';c.setLineDash([2,2]);c.lineWidth=1;c.stroke();c.setLineDash([]);c.fillStyle=fg;c.textBaseline='middle';c.fillText(txt,x+8,y+11.5);return w;}
+
+  function draw(now){
+    ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(base,0,0);ctx.setTransform(DPR,0,0,DPR,0,0);
+    // pixel shadow under explored area
+    ctx.save();ctx.globalAlpha=.18;ctx.drawImage(rev,3,4,W,H);ctx.restore();
+    ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(rev,0,0);ctx.setTransform(DPR,0,0,DPR,0,0);
+    var st=state(now);
+    // world generation: freshly revealed blocks fade in from pale
+    fresh=fresh.filter(function(f){return now-f[2]<1.4;});
+    fresh.forEach(function(f){var a=1-(now-f[2])/1.4;ctx.fillStyle='rgba(245,240,215,'+(.8*a).toFixed(3)+')';ctx.fillRect(f[0]*BS,f[1]*BS,BS,BS);});
+    // memory cells written
+    flashes=flashes.filter(function(f){return now-f[2]<1.0;});
+    flashes.forEach(function(f){var a=1-(now-f[2]);ctx.strokeStyle='rgba(255,214,60,'+(.85*a).toFixed(3)+')';ctx.lineWidth=1.5;ctx.strokeRect(f[0]*BS+1,f[1]*BS+1,2*BS-2,2*BS-2);});
+    // route: purple -> pink with arrows
+    if(trail.length>1){var g=ctx.createLinearGradient(trail[0][0]*BS,trail[0][1]*BS,st.p[0]*BS,st.p[1]*BS);g.addColorStop(0,'#7a4fd6');g.addColorStop(1,'#d6437e');
+      ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=6;ctx.beginPath();trail.forEach(function(p,i){i?ctx.lineTo(p[0]*BS,p[1]*BS):ctx.moveTo(p[0]*BS,p[1]*BS);});ctx.stroke();
+      ctx.strokeStyle=g;ctx.lineWidth=3;ctx.stroke();
+      for(var i=40;i<trail.length;i+=60){var a=trail[i-2],b=trail[i];var an=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.save();ctx.translate(b[0]*BS,b[1]*BS);ctx.rotate(an);ctx.fillStyle=i/trail.length<.5?'#7a4fd6':'#d6437e';ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-5,-5);ctx.lineTo(-5,5);ctx.closePath();ctx.fill();ctx.restore();}}
+    // map window (read)
+    var wx=(Math.floor(st.p[0]/2)*2-16)*BS,wy=(Math.floor(st.p[1]/2)*2-16)*BS;ctx.strokeStyle='#2f6fd0';ctx.lineWidth=2;ctx.setLineDash([]);ctx.strokeRect(wx,wy,32*BS,32*BS);
+    // view cone
+    ctx.beginPath();ctx.moveTo(st.p[0]*BS,st.p[1]*BS);ctx.arc(st.p[0]*BS,st.p[1]*BS,RANGE*BS*.8,st.hd-FOV/2,st.hd+FOV/2);ctx.closePath();
+    ctx.fillStyle='rgba(20,60,20,.28)';ctx.fill();ctx.strokeStyle='#1b1b1b';ctx.lineWidth=1.5;ctx.stroke();
+    // pins
+    pins.forEach(function(p){pin(ctx,p.p[0]*BS+14,p.p[1]*BS-14,p.n);});
+    // character
+    head(ctx,st.p[0]*BS,st.p[1]*BS,wide?20:16);
+    // labels
+    if(firstPos)tag(ctx,firstPos[0]*BS-50,firstPos[1]*BS-46,'explored area','rgba(230,245,225,.92)','#1d3a1d');
+    // local map panel
+    if(panel&&now-panel.t<4.2){var age=now-panel.t,al=Math.min(1,age/.3,(4.2-age)/.4),S=wide?118:82,px=panel.p[0]*BS,py=panel.p[1]*BS;
+      var bx=px+(px<W*.78?36:-S-36),by=Math.max(10,Math.min(H-S-40,py-S/2-30));ctx.globalAlpha=al;
+      ctx.setLineDash([3,3]);ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(bx+(bx>px?0:S),by+S/2);ctx.stroke();
+      ctx.strokeStyle='#1b1b1b';ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle='#fff';ctx.fillRect(bx-4,by-4,S+8,S+8);ctx.strokeStyle=panel.ret?'#c2416b':'#2f4fb0';ctx.lineWidth=3;ctx.strokeRect(bx-4,by-4,S+8,S+8);
+      var sx=Math.floor(panel.p[0]/2)*2-16,sy=Math.floor(panel.p[1]/2)*2-16;ctx.imageSmoothingEnabled=false;ctx.drawImage(mapc,sx,sy,32,32,bx,by,S,S);ctx.imageSmoothingEnabled=true;
+      var cxp=bx+(panel.p[0]-sx)*S/32,cyp=by+(panel.p[1]-sy)*S/32;ctx.beginPath();ctx.moveTo(cxp,cyp);ctx.arc(cxp,cyp,S*.32,panel.hd-FOV/2,panel.hd+FOV/2);ctx.closePath();ctx.fillStyle='rgba(80,190,220,.45)';ctx.fill();
+      ctx.fillStyle='#111';ctx.beginPath();ctx.arc(cxp,cyp,3.5,0,7);ctx.fill();
+      var tw=tag(ctx,bx-4,by-30,panel.t.toFixed(1)+' s','rgba(30,30,30,.85)','#fff');
+      if(panel.ret){ctx.fillStyle='#2f9e5b';ctx.beginPath();ctx.arc(bx+S-6,by+S-6,10,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(bx+S-11,by+S-6);ctx.lineTo(bx+S-7,by+S-2);ctx.lineTo(bx+S-1,by+S-11);ctx.stroke();}
+      ctx.font='500 12px '+PIX;ctx.fillStyle='#2a2620';ctx.textBaseline='top';ctx.fillText(panel.ret?'return: memory read':'generated map',bx-2,by+S+8);
+      ctx.globalAlpha=1;}
+    ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(labels,0,0);
+  }
+
+  function advance(dt){tAcc+=dt;sDist+=dt*(wide?7.5:6);var st=state(tAcc);reveal(st,tAcc,false);
+    if(!firstPos)firstPos=st.p.slice();
+    if(!trail.length||Math.hypot(trail[trail.length-1][0]-st.p[0],trail[trail.length-1][1]-st.p[1])>.5){trail.push(st.p);if(trail.length>700)trail.shift();}
+    if(tAcc>=nextWrite){write(st,tAcc);nextWrite=tAcc+.32;}}
+  function tick(ts){if(!running)return;var now=ts/1000,dt=Math.min(.05,now-(last||now));last=now;advance(dt);draw(tAcc);requestAnimationFrame(tick);}
+  function start(){if(running||reduce)return;running=true;last=0;requestAnimationFrame(tick);}
+  function stop(){running=false;}
+  function init(){build();sDist=0;tAcc=0;nextWrite=0;
+    if(reduce){for(var k=0;k<L/7.5*20;k++)advance(.05);fresh=[];flashes=[];draw(tAcc);return;}
+    for(var k2=0;k2<40;k2++)advance(.05);fresh=[];draw(tAcc);}
+  function go(){init();
+    var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){var was=running;stop();init();if(was)start();},250);});
+    if('IntersectionObserver' in window){new IntersectionObserver(function(es){visible=es[0].isIntersecting;visible&&!document.hidden?start():stop();},{threshold:.05}).observe(cv);}else start();
+    document.addEventListener('visibilitychange',function(){document.hidden?stop():(visible&&start());});}
+  if(document.fonts&&document.fonts.load){Promise.race([document.fonts.load('500 13px "Pixelify Sans"'),new Promise(function(r){setTimeout(r,1500);})]).then(go,go);}else go();
+})();
+
+</script>
+<script>
+// Method explorer: an interactive illustration of the Atlas method (paper Sec. 3, sec/4_method_nov12.tex).
+// Left: the world from above (same procedural village generator and drawing style as theme/cover.js) with the
+// character, its view, the explored area, the 32x32-block map window and the memory cells (2x2 blocks = one map token).
+// Right: per frame, the generated view (a cheap raycast of the same block world), the generated monochrome map of the
+// window, the cached layout read from the map cache (with validity), and the appearance memory codes read in the window.
+// Writes are gated to cells observed in the current view; cached cells that re-enter the window are inpainted and
+// their memory codes read. Procedural drawing, not model output.
+(function(){
+  var root=document.getElementById('mx'); if(!root) return;
+  var cv=root.querySelector('canvas'); if(!cv||!cv.getContext) return;
+  var ctx=cv.getContext('2d');
+  var reduce=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var MONO='"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace',SERIF='"Cormorant Garamond",Georgia,serif',PIX='"Pixelify Sans",ui-monospace,monospace';
+  var N=64,BT=8,NC=32,PAD=8,GC=NC+2*PAD,WH=8;            // world blocks, texture px/block, world cells, cell padding, half window in cells
+  var FRAME=0.11,STEP=0.55,TURN=Math.PI/15,FOV=1.2,RANGE=16,EYE=1.62,VW=120,MAXD=26,IDLE=6,CONE=7,FADE=4;
+  var U_GRAY='#8c8c8c',BLUE='#2f6fd0',PINK='#d6437e',YEL='#f0c93a';
+
+  function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  function mk(w,h){var c=document.createElement('canvas');c.width=w;c.height=h;return c;}
+  function cr(p0,p1,p2,p3,t){var t2=t*t,t3=t2*t;return [0,1].map(function(k){return .5*(2*p1[k]+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3);});}
+  function edge(pts,lev,va,vb,ax,ay,bx,by){if((va-lev)*(vb-lev)<0){var t=(lev-va)/(vb-va);pts.push([ax+(bx-ax)*t,ay+(by-ay)*t]);}}
+  function shade(hex,f){var n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;r=Math.max(0,Math.min(255,r*f|0));g=Math.max(0,Math.min(255,g*f|0));b=Math.max(0,Math.min(255,b*f|0));return 'rgb('+r+','+g+','+b+')';}
+  function rgb(hex){var n=parseInt(hex.slice(1),16);return [n>>16,n>>8&255,n&255];}
+  function hs(a,b){var h=(Math.imul(a,374761393)+Math.imul(b,668265263))|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;}
+  function wrap(a){return Math.atan2(Math.sin(a),Math.cos(a));}
+  function css(n,d){var v=getComputedStyle(document.documentElement).getPropertyValue(n).trim();return v||d;}
+
+  // ---------------- world (cover.js generator on a fixed 64x64-block world with a closed route) ----------------
+  // 0 grass 1 path 2 house 3 leaves 4 water 5 farmland 6 bell 7 hay 9 cobble
+  var occ,mobs,samp,cum,L,worldTex,baseTex,mapPad,codeCol,onRoute;
+  function HGT(v){return v===2?3.4:v===3?3:(v===7||v===6)?1:0;}
+  function SOLID(v){return v===2||v===3||v===4||v===6||v===7;}
+  function T(x,y){return (x<0||y<0||x>=N||y>=N)?0:occ[y*N+x];}
+  function at(s){s=((s%L)+L)%L;var lo=0,hi=cum.length-1;while(hi-lo>1){var m=(lo+hi)>>1;if(cum[m]<=s)lo=m;else hi=m;}
+    var a=samp[lo],b=samp[(lo+1)%samp.length],t=(s-cum[lo])/((cum[lo+1]-cum[lo])||1);return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];}
+  function buildWorld(){
+    var R=rng(5),i,k,x,y,tries,id=function(x,y){return y*N+x;};
+    var wp=[[18,41],[18,26],[28,18],[43,20],[47,34],[38,45],[26,47]],n=wp.length;
+    samp=[];for(i=0;i<n;i++){var p0=wp[(i-1+n)%n],p1=wp[i],p2=wp[(i+1)%n],p3=wp[(i+2)%n];for(k=0;k<24;k++)samp.push(cr(p0,p1,p2,p3,k/24));}
+    cum=[0];for(i=1;i<=samp.length;i++){var a=samp[i-1],b=samp[i%samp.length];cum.push(cum[i-1]+Math.hypot(b[0]-a[0],b[1]-a[1]));}
+    L=cum[cum.length-1];
+    occ=new Uint8Array(N*N);
+    function stamp(x,y,rad,v){for(var dy=-2;dy<=2;dy++)for(var dx=-2;dx<=2;dx++){var X=Math.round(x+dx),Y=Math.round(y+dy);if(X>=0&&Y>=0&&X<N&&Y<N&&Math.hypot(X-x,Y-y)<=rad)occ[id(X,Y)]=v;}}
+    samp.forEach(function(p){stamp(p[0],p[1],1.25,1);});
+    for(i=0;i<4;i++){var s0=samp[Math.floor(R()*samp.length)],ang=R()*Math.PI*2,len=6+R()*8;for(var t=0;t<len;t+=.5)stamp(s0[0]+Math.cos(ang)*t,s0[1]+Math.sin(ang)*t,.9,1);}
+    // plaza with the bell, beside the route a few blocks ahead of the start
+    var pa=at(9),pb=at(10),tx=pb[0]-pa[0],ty=pb[1]-pa[1],tl=Math.hypot(tx,ty)||1,c0=[pa[0]-ty/tl*4.5,pa[1]+tx/tl*4.5];
+    for(var q=0;q<=1;q+=.1)stamp(pa[0]+(c0[0]-pa[0])*q,pa[1]+(c0[1]-pa[1])*q,.8,1);
+    for(y=-2;y<=2;y++)for(x=-2;x<=2;x++){var X=Math.round(c0[0])+x,Y=Math.round(c0[1])+y;if(X>=0&&Y>=0&&X<N&&Y<N)occ[id(X,Y)]=9;} occ[id(Math.round(c0[0]),Math.round(c0[1]))]=6;
+    var dist=new Int16Array(N*N).fill(999),qq=[];
+    for(i=0;i<occ.length;i++)if(occ[i]===1||occ[i]===9||occ[i]===6){dist[i]=0;qq.push(i);}
+    for(var h=0;h<qq.length;h++){var c=qq[h],cx=c%N,cy=(c/N)|0;[[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){var X=cx+d[0],Y=cy+d[1];if(X<0||Y<0||X>=N||Y>=N)return;var j=id(X,Y);if(dist[j]>dist[c]+1){dist[j]=dist[c]+1;qq.push(j);}});}
+    function free(x0,y0,w,h,m){for(var y=y0-m;y<y0+h+m;y++)for(var x=x0-m;x<x0+w+m;x++){if(x<0||y<0||x>=N||y>=N)return false;if(occ[id(x,y)]!==0)return false;}return true;}
+    function fill(x0,y0,w,h,v){for(var y=y0;y<y0+h;y++)for(var x=x0;x<x0+w;x++)occ[id(x,y)]=v;}
+    function dmin(x0,y0,w,h){var d=999;for(var y=y0;y<y0+h;y++)for(var x=x0;x<x0+w;x++)d=Math.min(d,dist[id(x,y)]);return d;}
+    for(tries=0;tries<200;tries++){var px=R()*N,py=R()*N,rx=3+R()*3,ry=2.5+R()*2,ok=true;
+      for(y=Math.floor(py-ry-2);y<=py+ry+2&&ok;y++)for(x=Math.floor(px-rx-2);x<=px+rx+2;x++){if(x<0||y<0||x>=N||y>=N||occ[id(x,y)]!==0||dist[id(x,y)]<3){ok=false;break;}}
+      if(!ok)continue;for(y=Math.floor(py-ry);y<=py+ry;y++)for(x=Math.floor(px-rx);x<=px+rx;x++)if(((x-px)/rx)*((x-px)/rx)+((y-py)/ry)*((y-py)/ry)<=1)occ[id(x,y)]=4;break;}
+    var houses=[],w,hh,x0,y0,d;
+    for(tries=0;tries<2500;tries++){w=5+Math.floor(R()*4);hh=4+Math.floor(R()*4);x0=Math.floor(R()*(N-w));y0=Math.floor(R()*(N-hh));
+      if(!free(x0,y0,w,hh,1))continue;d=dmin(x0,y0,w,hh);if(d<2||d>3)continue;fill(x0,y0,w,hh,2);houses.push([x0,y0,w,hh]);}
+    var farms=0;for(tries=0;tries<400&&farms<2;tries++){w=5+Math.floor(R()*5);hh=4+Math.floor(R()*3);x0=Math.floor(R()*(N-w));y0=Math.floor(R()*(N-hh));
+      if(!free(x0,y0,w,hh,1))continue;d=dmin(x0,y0,w,hh);if(d<2||d>6)continue;fill(x0,y0,w,hh,5);for(x=x0+2;x<x0+w;x+=3)for(y=y0;y<y0+hh;y++)occ[id(x,y)]=4;farms++;}
+    for(i=0;i<6;i++){for(tries=0;tries<80;tries++){x0=Math.floor(R()*(N-2));y0=Math.floor(R()*(N-2));if(free(x0,y0,2,2,0)&&dist[id(x0,y0)]>=1&&dist[id(x0,y0)]<=3){fill(x0,y0,2,2,7);break;}}}
+    for(i=0;i<34;i++){for(tries=0;tries<60;tries++){x0=Math.floor(R()*(N-3));y0=Math.floor(R()*(N-3));if(free(x0,y0,3,3,0)&&dist[id(x0,y0)]>=3){fill(x0,y0,3,3,3);break;}}}
+    mobs=[];for(i=0;i<12;i++){for(tries=0;tries<60;tries++){x=Math.floor(R()*N);y=Math.floor(R()*N);if(occ[id(x,y)]===0&&dist[id(x,y)]>=1&&dist[id(x,y)]<=6){mobs.push([x,y,['#f2f0ea','#6b4a2e','#e9a7b8','#3a3a3a'][Math.floor(R()*4)]]);break;}}}
+    onRoute=new Uint8Array(N*N);samp.forEach(function(p){var X=Math.round(p[0]),Y=Math.round(p[1]);if(X>=0&&Y>=0&&X<N&&Y<N)onRoute[id(X,Y)]=1;});
+
+    // parchment base with contours and a dashed 16-block grid
+    var S=N*BT;baseTex=mk(S,S);var b=baseTex.getContext('2d');
+    b.fillStyle='#f3ecdb';b.fillRect(0,0,S,S);
+    var grd=b.createRadialGradient(S*.5,S*.5,0,S*.5,S*.5,S*.75);grd.addColorStop(0,'rgba(255,250,235,0)');grd.addColorStop(1,'rgba(170,135,80,.16)');b.fillStyle=grd;b.fillRect(0,0,S,S);
+    var st=8,gx=S/st+1,F=new Float32Array(gx*gx);
+    for(y=0;y<gx;y++)for(x=0;x<gx;x++){var X2=x*st,Y2=y*st;F[y*gx+x]=Math.sin(X2*.0105+1.3)*Math.cos(Y2*.013)+.6*Math.sin((X2+Y2)*.006)+.45*Math.cos(X2*.004-Y2*.011+2);}
+    b.lineWidth=1;
+    for(var lev=-1.6;lev<=1.6;lev+=.2){b.strokeStyle=Math.abs(lev%0.8)<.01?'rgba(130,100,55,.24)':'rgba(130,100,55,.12)';b.beginPath();
+      for(y=0;y<gx-1;y++)for(x=0;x<gx-1;x++){var v0=F[y*gx+x],v1=F[y*gx+x+1],v2=F[(y+1)*gx+x+1],v3=F[(y+1)*gx+x],pts=[];X2=x*st;Y2=y*st;
+        edge(pts,lev,v0,v1,X2,Y2,X2+st,Y2);edge(pts,lev,v1,v2,X2+st,Y2,X2+st,Y2+st);edge(pts,lev,v2,v3,X2+st,Y2+st,X2,Y2+st);edge(pts,lev,v3,v0,X2,Y2+st,X2,Y2);
+        if(pts.length>=2){b.moveTo(pts[0][0],pts[0][1]);b.lineTo(pts[1][0],pts[1][1]);} if(pts.length===4){b.moveTo(pts[2][0],pts[2][1]);b.lineTo(pts[3][0],pts[3][1]);}}
+      b.stroke();}
+    b.strokeStyle='rgba(90,70,40,.16)';b.setLineDash([3,5]);b.beginPath();for(x=16*BT;x<S;x+=16*BT){b.moveTo(x,0);b.lineTo(x,S);b.moveTo(0,x);b.lineTo(S,x);}b.stroke();b.setLineDash([]);
+
+    // textured blocks, as in the cover
+    worldTex=mk(S,S);var wc=worldTex.getContext('2d'),R3=rng(3),BS=BT;
+    function tex(x,y,base,var1,dots){var X=x*BS,Y=y*BS;wc.fillStyle=shade(base,.94+R3()*.12);wc.fillRect(X,Y,BS,BS);
+      var p=Math.max(1,Math.round(BS/4));for(var k=0;k<dots;k++){wc.fillStyle=shade(var1,.85+R3()*.3);wc.fillRect(X+Math.floor(R3()*4)*p,Y+Math.floor(R3()*4)*p,p,p);}}
+    for(y=0;y<N;y++)for(x=0;x<N;x++){var v=occ[id(x,y)];
+      if(v===0)tex(x,y,'#6aa84f','#4f8a3a',3);else if(v===1)tex(x,y,'#b59660','#8c7140',3);else if(v===9||v===6)tex(x,y,'#8f8f8f','#6b6b6b',4);
+      else if(v===4)tex(x,y,'#3f76e4','#5b8ff0',2);else if(v===5)tex(x,y,'#6b4a2b','#4d3420',3);else if(v===7)tex(x,y,'#d6b43a','#a8862a',3);
+      else if(v===3)tex(x,y,'#2f6b25','#244f1d',4);else if(v===2)tex(x,y,'#9c7a4a','#7a5c34',1);}
+    for(y=0;y<N;y++)for(x=0;x<N;x++)if(occ[id(x,y)]===5){wc.fillStyle='rgba(120,190,60,.85)';wc.fillRect(x*BS+2,y*BS+2,BS-4,2);wc.fillRect(x*BS+2,y*BS+5,BS-4,1.6);}
+    houses.forEach(function(hs0){var x=hs0[0]*BS,y=hs0[1]*BS,w=hs0[2]*BS,h=hs0[3]*BS,hor=w>=h;
+      wc.fillStyle='rgba(0,0,0,.22)';wc.fillRect(x+BS*.4,y+h,w,BS*.4);wc.fillRect(x+w,y+BS*.4,BS*.4,h);
+      wc.strokeStyle='rgba(70,48,22,.55)';wc.lineWidth=1;
+      for(var k=1;k<(hor?hs0[3]:hs0[2])*2;k++){wc.beginPath();if(hor){wc.moveTo(x,y+k*BS/2);wc.lineTo(x+w,y+k*BS/2);}else{wc.moveTo(x+k*BS/2,y);wc.lineTo(x+k*BS/2,y+h);}wc.stroke();}
+      wc.fillStyle='rgba(255,230,180,.18)';if(hor)wc.fillRect(x,y,w,h/2);else wc.fillRect(x,y,w/2,h);
+      wc.fillStyle='#5d4022';if(hor)wc.fillRect(x,y+h/2-1.5,w,3);else wc.fillRect(x+w/2-1.5,y,3,h);
+      wc.strokeStyle='#3b2a16';wc.lineWidth=1.5;wc.strokeRect(x+.5,y+.5,w-1,h-1);});
+    for(y=0;y<N;y++)for(x=0;x<N;x++){var vv=occ[id(x,y)];
+      if(vv===7){wc.fillStyle='#8a3b2a';wc.fillRect(x*BS,y*BS+BS*.4,BS,BS*.2);}
+      if(vv===3&&(x+y)%3===0){wc.fillStyle='rgba(120,200,90,.35)';wc.fillRect(x*BS+1,y*BS+1,BS/2,BS/2);}
+      if(vv===6){wc.fillStyle='#e7b928';wc.fillRect(x*BS+1,y*BS+1,BS-2,BS-2);wc.strokeStyle='#5a4310';wc.lineWidth=1;wc.strokeRect(x*BS+1.5,y*BS+1.5,BS-3,BS-3);}}
+    mobs.forEach(function(m){var X=m[0]*BS,Y=m[1]*BS;wc.fillStyle='rgba(0,0,0,.25)';wc.fillRect(X+2,Y+2,BS,BS*.7);wc.fillStyle=m[2];wc.fillRect(X,Y,BS,BS*.7);wc.fillStyle='rgba(0,0,0,.65)';wc.fillRect(X+BS*.7,Y+BS*.1,BS*.3,BS*.5);});
+
+    // grey map style (Atlas generated map), 1 px per block, padded by half a window so crops never leave it
+    var P=16;mapPad=mk(N+2*P,N+2*P);var mc=mapPad.getContext('2d'),img=mc.createImageData(N+2*P,N+2*P);
+    var MC={0:[250,250,250],1:[222,222,222],2:[120,120,120],3:[185,185,185],4:[200,208,214],5:[205,205,205],6:[70,70,70],7:[160,160,160],9:[200,200,200]};
+    for(y=0;y<N+2*P;y++)for(x=0;x<N+2*P;x++){var col=MC[T(x-P,y-P)]||MC[0],j=(y*(N+2*P)+x)*4;if(x<P||y<P||x>=N+P||y>=N+P)col=MC[0];img.data[j]=col[0];img.data[j+1]=col[1];img.data[j+2]=col[2];img.data[j+3]=255;}
+    mobs.forEach(function(m){var j=((m[1]+P)*(N+2*P)+m[0]+P)*4;img.data[j]=img.data[j+1]=img.data[j+2]=20;});
+    mc.putImageData(img,0,0);
+
+    // appearance of each memory cell (2x2 blocks): what a written code stands for in this illustration
+    var TOP={0:'#6aa84f',1:'#b59660',2:'#9c7a4a',3:'#2f6b25',4:'#3f76e4',5:'#6b4a2b',6:'#e7b928',7:'#d6b43a',9:'#8f8f8f'},mobAt={};
+    mobs.forEach(function(m){mobAt[m[0]+','+m[1]]=m[2];});
+    codeCol=[];for(var cy2=-PAD;cy2<NC+PAD;cy2++)for(var cx2=-PAD;cx2<NC+PAD;cx2++){var r=0,g=0,bb=0;
+      for(var k2=0;k2<4;k2++){var bx=cx2*2+(k2&1),by=cy2*2+(k2>>1),cc=rgb(mobAt[bx+','+by]||TOP[T(bx,by)]);r+=cc[0];g+=cc[1];bb+=cc[2];}
+      codeCol.push('rgb('+(r/4|0)+','+(g/4|0)+','+(bb/4|0)+')');}
+  }
+  function ci(cx,cy){return (cy+PAD)*GC+(cx+PAD);}
+  function cellOk(cx,cy){return cx>=-PAD&&cy>=-PAD&&cx<NC+PAD&&cy<NC+PAD;}
+
+  // ---------------- first-person view: column raycast of the same block world ----------------
+  var fpv=mk(VW,VW),fctx=fpv.getContext('2d'),fimg=fctx.createImageData(VW,VW),fd=fimg.data,visMark=new Uint8Array(N*N);
+  var SKY=[143,184,255],FOG=[207,227,255],C=[0,0,0];
+  var FL={0:[[106,168,79],[79,138,58]],1:[[181,150,96],[140,113,64]],9:[[143,143,143],[107,107,107]],6:[[143,143,143],[107,107,107]],4:[[63,118,228],[91,143,240]],5:[[107,74,43],[77,52,32]]};
+  function put(x,y,c,d){var f=d<7?0:Math.min(1,(d-7)/(MAXD-7));f=f*f;var j=(y*VW+x)*4;fd[j]=c[0]+(FOG[0]-c[0])*f;fd[j+1]=c[1]+(FOG[1]-c[1])*f;fd[j+2]=c[2]+(FOG[2]-c[2])*f;fd[j+3]=255;}
+  function floorCol(wx,wy){var bx=Math.floor(wx),by=Math.floor(wy),v=T(bx,by),tx=Math.floor(wx*8),ty=Math.floor(wy*8),n=hs(tx,ty),p=FL[v]||FL[0];
+    if(v===5&&((ty&7)===2||(ty&7)===5)){C[0]=120;C[1]=190;C[2]=60;return C;}
+    var c=n<.16?p[1]:p[0],k=.93+.14*hs(ty,tx);C[0]=c[0]*k;C[1]=c[1]*k;C[2]=c[2]*k;return C;}
+  function sideCol(v,u,vh,side,mx,my){var tu=Math.floor(u*8),tv=Math.floor(vh*8),n=hs(tu+mx*8,tv+my*8),k=.88+.22*n,c;
+    if(v===2){if(vh<1){c=[128,128,128];k=.8+.3*n;}else if(vh>3.1)c=[93,64,34];
+      else if(hs(mx,my)<.5&&vh>1.4&&vh<2.3&&u>.22&&u<.78){c=(u<.3||u>.7||vh<1.5||vh>2.2)?[90,62,32]:[160,205,230];k=1;}
+      else{c=[156,122,74];if((tv&3)===0)k*=.78;if(((tu+((tv>>2)&1)*4)&7)===0)k*=.84;}}
+    else if(v===3){c=[47,107,37];k=.72+.5*n;}
+    else if(v===7){c=(vh>.4&&vh<.6)?[138,59,42]:[214,180,58];}
+    else c=[231,185,40];
+    if(side)k*=.8;C[0]=Math.min(255,c[0]*k);C[1]=Math.min(255,c[1]*k);C[2]=Math.min(255,c[2]*k);return C;}
+  function render(pos,hd){
+    var px=pos[0],py=pos[1],half=VW/2,tf=Math.tan(FOV/2),foc=half/tf,list=[],x,y,zb=new Float32Array(VW);
+    function mark(bx,by){var i=by*N+bx;if(!visMark[i]){visMark[i]=1;list.push(i);}}
+    for(y=0;y<half;y++){var s=y/half;C[0]=SKY[0]+(FOG[0]-SKY[0])*s;C[1]=SKY[1]+(FOG[1]-SKY[1])*s;C[2]=SKY[2]+(FOG[2]-SKY[2])*s;for(x=0;x<VW;x++)put(x,y,C,0);}
+    mark(Math.floor(px),Math.floor(py));
+    for(x=0;x<VW;x++){
+      var cam=(2*(x+.5)/VW-1)*tf,ang=hd+Math.atan(cam),dx=Math.cos(ang),dy=Math.sin(ang),crs=Math.cos(ang-hd);
+      for(y=Math.ceil(half);y<VW;y++){var d=EYE*foc/(y+.5-half)/crs;if(d>MAXD){put(x,y,FOG,0);continue;}put(x,y,floorCol(px+dx*d,py+dy*d),d);}
+      var mx=Math.floor(px),my=Math.floor(py),ddx=dx===0?1e30:Math.abs(1/dx),ddy=dy===0?1e30:Math.abs(1/dy),sx=dx<0?-1:1,sy=dy<0?-1:1;
+      var sdx=(dx<0?px-mx:mx+1-px)*ddx,sdy=(dy<0?py-my:my+1-py)*ddy,dd=0,side=0,hits=[];
+      for(var it=0;it<90;it++){
+        if(sdx<sdy){dd=sdx;sdx+=ddx;mx+=sx;side=0;}else{dd=sdy;sdy+=ddy;my+=sy;side=1;}
+        if(dd>MAXD||mx<0||my<0||mx>=N||my>=N)break;
+        if(dd<=RANGE)mark(mx,my);
+        var v=occ[my*N+mx],h=HGT(v);
+        if(h>0){var u=side===0?py+dd*dy:px+dd*dx;u-=Math.floor(u);hits.push([v,dd,Math.min(sdx,sdy),side,u,mx,my]);if(h>=EYE)break;}
+      }
+      var zn=1e9;
+      for(var k=hits.length-1;k>=0;k--){var H0=hits[k],hv=HGT(H0[0]),pe=Math.max(.05,H0[1]*crs),pf=Math.max(.05,H0[2]*crs);
+        var yb=half+EYE*foc/pe,yt=half-(hv-EYE)*foc/pe,y0,y1;
+        if(hv<EYE){var ytf=half+(EYE-hv)*foc/pf;y0=Math.max(0,Math.floor(ytf));y1=Math.min(VW,Math.ceil(yt));
+          var tc=H0[0]===7?[214,180,58]:[231,185,40];for(y=y0;y<y1;y++){var kk=.95+.1*hs(y,x);C[0]=tc[0]*kk;C[1]=tc[1]*kk;C[2]=tc[2]*kk;put(x,y,C,H0[1]);}}
+        y0=Math.max(0,Math.floor(yt));y1=Math.min(VW,Math.ceil(yb));
+        for(y=y0;y<y1;y++){var vh=(yb-(y+.5))/(yb-yt)*hv;put(x,y,sideCol(H0[0],H0[4],vh,H0[3],H0[5],H0[6]),H0[1]);}
+        if(hv>=.9)zn=Math.min(zn,pe);}
+      zb[x]=zn;
+    }
+    var ch=Math.cos(hd),sh=Math.sin(hd),sp=[];
+    mobs.forEach(function(m){var rx=m[0]+.5-px,ry=m[1]+.5-py,dep=rx*ch+ry*sh;if(dep<.5||dep>MAXD)return;sp.push([dep,-rx*sh+ry*ch,m[2]]);});
+    sp.sort(function(a,b){return b[0]-a[0];});
+    sp.forEach(function(s){var dep=s[0],cx=half+s[1]/dep*foc,w=.95*foc/dep,yb=half+EYE*foc/dep,yt=half-(.85-EYE)*foc/dep,body=rgb(s[2]),head=[body[0]*.55,body[1]*.55,body[2]*.55];
+      var x0=Math.max(0,Math.floor(cx-w/2)),x1=Math.min(VW,Math.ceil(cx+w/2)),y0=Math.max(0,Math.floor(yt)),y1=Math.min(VW,Math.ceil(yb-(yb-yt)*.12));
+      for(var xx=x0;xx<x1;xx++){if(dep>=zb[xx])continue;var fx=(xx-(cx-w/2))/w;
+        for(var yy=y0;yy<y1;yy++){var fy=(yy-yt)/(yb-yt),isHead=fx>.62&&fy<.55;put(xx,yy,isHead?head:body,dep);}}
+      var lx=[.12,.78];lx.forEach(function(f){var xx=Math.floor(cx-w/2+f*w);for(var yy=Math.max(0,Math.floor(yb-(yb-yt)*.12));yy<Math.min(VW,Math.ceil(yb));yy++)for(var q=0;q<Math.max(1,w*.12);q++){var X=xx+q;if(X>=0&&X<VW&&dep<zb[X])put(X,yy,head,dep);}});});
+    fctx.putImageData(fimg,0,0);
+    list.forEach(function(i){visMark[i]=0;});
+    return list;
+  }
+
+  // ---------------- state and one generated frame ----------------
+  var S,reveal=mk(N*BT,N*BT),rctx=reveal.getContext('2d'),cacheTex=mk(N+32,N+32),cctx=cacheTex.getContext('2d'),memTex=mk(GC,GC),mctx=memTex.getContext('2d');
+  function inWin(r,cx,cy){return cx>=r[0]-WH&&cx<r[0]+WH&&cy>=r[1]-WH&&cy<r[1]+WH;}
+  function coneCells(pos,hd,r){var out={};for(var cy=r[1]-WH;cy<r[1]+WH;cy++)for(var cx=r[0]-WH;cx<r[0]+WH;cx++){var dx=cx*2+1-pos[0],dy=cy*2+1-pos[1],d=Math.hypot(dx,dy);
+      if(d<2.2||(d<CONE+1.2&&Math.abs(wrap(Math.atan2(dy,dx)-hd))<FOV/2+.2))out[ci(cx,cy)]=1;}return out;}
+  function resetState(){
+    var a=samp[0],b=samp[4];
+    S={t:0,clock:0,pos:[a[0],a[1]],hd:Math.atan2(b[1]-a[1],b[0]-a[0]),r:null,pr:null,winR:null,
+      Zw:new Float32Array(GC*GC).fill(-1),Sv:new Uint8Array(GC*GC),reT:new Float32Array(GC*GC).fill(-99),rdT:new Float32Array(GC*GC).fill(-99),wrT:new Float32Array(GC*GC).fill(-99),
+      zWin:new Uint8Array(256),sWin:new Uint8Array(256),seen:new Uint8Array(N*N),cone:{},trail:[],si:0,prog:0,script:[],lapDone:-1,bfs:null,resync:false,act:{f:0,t:0},writes:0,nRe:0,nRd:0,status:''};
+    S.r=[Math.floor(S.pos[0]/2),Math.floor(S.pos[1]/2)];
+    rctx.clearRect(0,0,reveal.width,reveal.height);cctx.clearRect(0,0,N+32,N+32);mctx.fillStyle=U_GRAY;mctx.fillRect(0,0,GC,GC);
+  }
+  var ACTN=function(a){return a.f?(a.t?'move forward + turn '+(a.t>0?'right':'left'):'move forward'):(a.t?'turn '+(a.t>0?'right':'left'):'idle');};
+  function freeAt(x,y){if(x<1||y<1||x>N-1||y>N-1)return false;var r=.28;return !SOLID(T(Math.floor(x-r),Math.floor(y-r)))&&!SOLID(T(Math.floor(x+r),Math.floor(y-r)))&&!SOLID(T(Math.floor(x-r),Math.floor(y+r)))&&!SOLID(T(Math.floor(x+r),Math.floor(y+r)));}
+  function frame(act){
+    var now=S.clock+FRAME,cx,cy,k;S.clock=now;S.t++;S.act=act;
+    // the action moves the character inside the window centred at r_t, which stays fixed for this frame
+    S.hd=wrap(S.hd+act.t*TURN);
+    if(act.f){var nx=S.pos[0]+Math.cos(S.hd)*STEP,ny=S.pos[1]+Math.sin(S.hd)*STEP;if(freeAt(nx,S.pos[1]))S.pos[0]=nx;if(freeAt(S.pos[0],ny))S.pos[1]=ny;}
+    var r=S.r;S.winR=r;S.zWin.fill(0);S.sWin.fill(0);
+    // read: cached layout + validity and memory codes at the window's world cells; cached cells re-entering the window
+    for(cy=r[1]-WH;cy<r[1]+WH;cy++)for(cx=r[0]-WH;cx<r[0]+WH;cx++){if(!cellOk(cx,cy))continue;k=ci(cx,cy);var li=(cy-r[1]+WH)*16+(cx-r[0]+WH);
+      S.sWin[li]=S.Sv[k];S.zWin[li]=S.Zw[k]>=0?1:0;
+      if(S.pr&&!inWin(S.pr,cx,cy)&&S.Sv[k]){S.reT[k]=now;if(S.Zw[k]>=0)S.rdT[k]=now;}}
+    S.pr=r;
+    // generate the view and the map; the view tells which blocks are observed
+    var vis=render(S.pos,S.hd),cnt={};
+    vis.forEach(function(i){var bx=i%N,by=(i/N)|0;
+      if(!S.seen[i]){S.seen[i]=1;rctx.drawImage(worldTex,bx*BT,by*BT,BT,BT,bx*BT,by*BT,BT,BT);}
+      var c2=Math.floor(bx/2),c3=Math.floor(by/2);if(inWin(r,c2,c3)){var kk=ci(c2,c3);cnt[kk]=(cnt[kk]||0)+1;}});
+    // write: gated, only at map cells observed in the current view
+    S.writes=0;for(k in cnt){if(cnt[k]>=2){S.Zw[k]=now;S.wrT[k]=now;S.writes++;mctx.fillStyle=codeCol[k];mctx.fillRect(k%GC,(k/GC)|0,1,1);}}
+    // map cache update: save the window's cells, except those under the marker and the drawn viewing cone
+    S.cone=coneCells(S.pos,S.hd,r);
+    for(cy=r[1]-WH;cy<r[1]+WH;cy++)for(cx=r[0]-WH;cx<r[0]+WH;cx++){if(!cellOk(cx,cy))continue;k=ci(cx,cy);if(!S.cone[k]){if(!S.Sv[k])cctx.drawImage(mapPad,cx*2+16,cy*2+16,2,2,cx*2+16,cy*2+16,2,2);S.Sv[k]=1;}}
+    // detector: the generated marker gives the next window centre r_{t+1}
+    S.r=[Math.floor(S.pos[0]/2),Math.floor(S.pos[1]/2)];
+    var lt=S.trail[S.trail.length-1];if(!lt||Math.hypot(lt[0]-S.pos[0],lt[1]-S.pos[1])>.3){S.trail.push(S.pos.slice());if(S.trail.length>900)S.trail.shift();}
+    var nRe=0,nRd=0;for(k=0;k<GC*GC;k++){if(now-S.reT[k]<1.5)nRe++;if(now-S.rdT[k]<1.5)nRd++;}S.nRe=nRe;S.nRd=nRd;
+    S.status=nRe?('Frame '+S.t+'. Revisit: '+nRe+' cached map cells re-entered the map window and are inpainted from the map cache'+(nRd?'; memory codes written earlier are read at '+nRd+' of them.':'. None of them was observed in a view, so their memory codes are still the neutral gray initial code.'))
+                :('Frame '+S.t+' ('+ACTN(act)+'). The view and the map are generated together; '+S.writes+' map cells observed in the view are written to memory.');
+  }
+
+  // ---------------- autoplay: follow the village route, look around once per lap, find the way back after manual driving ----------------
+  function nearestSample(p,from,span){var best=-1,bd=1e9,n=samp.length;for(var o=0;o<span;o++){var j=((from+o)%n+n)%n,q=samp[j],d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=j;}}return [best,bd];}
+  function steer(tx,ty){var e=wrap(Math.atan2(ty-S.pos[1],tx-S.pos[0])-S.hd);return {f:Math.abs(e)<.7?1:0,t:Math.abs(e)<TURN*.6?0:(e>0?1:-1)};}
+  function bfsPath(){var sx=Math.floor(S.pos[0]),sy=Math.floor(S.pos[1]),prev=new Int32Array(N*N).fill(-1),q=[sy*N+sx],h=0;prev[q[0]]=q[0];
+    while(h<q.length){var c=q[h++];if(onRoute[c]){var path=[];while(c!==prev[c]){path.push(c);c=prev[c];}return path.reverse();}
+      var x=c%N,y=(c/N)|0;[[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){var X=x+d[0],Y=y+d[1];if(X<1||Y<1||X>=N-1||Y>=N-1)return;var j=Y*N+X;if(prev[j]<0&&!SOLID(occ[j])){prev[j]=c;q.push(j);}});}
+    return [];}
+  function autoAct(){
+    if(S.script.length)return S.script.shift();
+    var n=samp.length,nr;
+    if(S.resync){nr=nearestSample(S.pos,0,n);S.resync=false;S.bfs=nr[1]>2.2?bfsPath():null;if(!S.bfs)S.si=nr[0];}
+    if(S.bfs){ // walk back to the route
+      while(S.bfs.length&&Math.hypot((S.bfs[0]%N)+.5-S.pos[0],((S.bfs[0]/N)|0)+.5-S.pos[1])<.9)S.bfs.shift();
+      if(S.bfs.length){var c=S.bfs[Math.min(1,S.bfs.length-1)];return steer(c%N+.5,((c/N)|0)+.5);}
+      S.bfs=null;S.si=nearestSample(S.pos,0,n)[0];}
+    nr=nearestSample(S.pos,S.si-4,36);var dsi=nr[0]-S.si;if(dsi<-n/2)dsi+=n;if(dsi>n/2)dsi-=n;
+    if(dsi>0)S.prog+=cum[nr[0]]-cum[S.si]+(nr[0]<S.si?L:0);S.si=nr[0];
+    var lap=Math.floor(S.prog/L),fr=(S.prog%L)/L;
+    if(fr>.34&&S.lapDone<lap){S.lapDone=lap;var q=[],i;for(i=0;i<5;i++)q.push({f:0,t:-1});q.push({f:0,t:0});for(i=0;i<10;i++)q.push({f:0,t:1});q.push({f:0,t:0});for(i=0;i<5;i++)q.push({f:0,t:-1});S.script=q;return S.script.shift();}
+    var tg=at(cum[S.si]+3.2);return steer(tg[0],tg[1]);
+  }
+
+  // ---------------- input ----------------
+  var held={f:0,l:0,r:0},taps={f:0,l:0,r:0},lastUser=-1e9,hover=false,paused=false,running=false,visible=false,lastTs=0,acc=0;
+  var keys={},chips=[].slice.call(root.querySelectorAll('.mx-steps li')),statusEl=root.querySelector('.mx-status'),modeEl=root.querySelector('.mx-mode'),liveEl=root.querySelector('.mx-live');
+  [].forEach.call(root.querySelectorAll('[data-k]'),function(b){keys[b.getAttribute('data-k')]=b;});
+  var bPause=root.querySelector('[data-c=pause]'),bStep=root.querySelector('[data-c=step]'),bReset=root.querySelector('[data-c=reset]');
+  function wall(){return performance.now()/1000;}
+  function anyHeld(){return held.f||held.l||held.r||taps.f||taps.l||taps.r;}
+  function userAct(){var a={f:(held.f||taps.f)?1:0,t:((held.r||taps.r)?1:0)-((held.l||taps.l)?1:0)};['f','l','r'].forEach(function(k){if(taps[k])taps[k]--;});return a;}
+  var wasUser=false;
+  function nextAct(){
+    if(anyHeld()){lastUser=wall();wasUser=true;return userAct();}
+    if(wall()-lastUser<IDLE)return {f:0,t:0};
+    if(wasUser){wasUser=false;S.resync=true;}
+    if(S.prog>2.02*L){resetState();}
+    return autoAct();
+  }
+  function stepOnce(a){frame(a||nextAct());draw();ui();}
+  function userTouch(){lastUser=wall();wasUser=true;}
+  var KM={KeyW:'f',ArrowUp:'f',KeyA:'l',ArrowLeft:'l',KeyD:'r',ArrowRight:'r'};
+  function active(){return hover||root.contains(document.activeElement);}
+  document.addEventListener('keydown',function(e){if(e.altKey||e.ctrlKey||e.metaKey)return;var k=KM[e.code];if(!k||!active())return;
+    var tgt=e.target;if(tgt&&(tgt.tagName==='INPUT'||tgt.tagName==='TEXTAREA'))return;e.preventDefault();
+    if(!held[k]){held[k]=1;userTouch();if(paused||reduce){var a={f:k==='f'?1:0,t:k==='r'?1:k==='l'?-1:0};stepOnce(a);}}});
+  document.addEventListener('keyup',function(e){var k=KM[e.code];if(k)held[k]=0;});
+  window.addEventListener('blur',function(){held.f=held.l=held.r=0;});
+  root.addEventListener('mouseenter',function(){hover=true;});root.addEventListener('mouseleave',function(){hover=false;});
+  Object.keys(keys).forEach(function(k){var b=keys[k];
+    b.addEventListener('pointerdown',function(e){e.preventDefault();held[k]=1;userTouch();try{b.setPointerCapture(e.pointerId);}catch(_){}if(paused||reduce){stepOnce({f:k==='f'?1:0,t:k==='r'?1:k==='l'?-1:0});}});
+    ['pointerup','pointercancel','lostpointercapture'].forEach(function(ev){b.addEventListener(ev,function(){held[k]=0;});});
+    b.addEventListener('click',function(e){if(e.detail===0){userTouch();if(paused||reduce)stepOnce({f:k==='f'?1:0,t:k==='r'?1:k==='l'?-1:0});else taps[k]=4;}});
+    b.addEventListener('contextmenu',function(e){e.preventDefault();});});
+  bPause.addEventListener('click',function(){paused=!paused;bPause.textContent=paused?'Play':'Pause';bPause.setAttribute('aria-pressed',paused?'true':'false');bStep.hidden=!paused&&!reduce;sched();ui();});
+  bStep.addEventListener('click',function(){stepOnce();});
+  bReset.addEventListener('click',function(){init();});
+
+  // ---------------- layout and drawing ----------------
+  var Lw,DPR=1,W=0,Hh=0,LBL=36,hatch=null;
+  function layout(){
+    var w=Math.max(280,Math.round(cv.getBoundingClientRect().width||cv.parentNode.clientWidth));DPR=Math.min(window.devicePixelRatio||1,2);
+    var g,A,s,H,o={};
+    if(w>=720){g=18;A=Math.round((w+LBL-g)/2);s=Math.floor((w-A-2*g)/2);H=Math.max(LBL+A,2*(LBL+s)+g);
+      o.world=[0,LBL,A];var x2=A+g;o.view=[x2,LBL,s];o.map=[x2+s+g,LBL,s];o.cache=[x2,2*LBL+s+g,s];o.mem=[x2+s+g,2*LBL+s+g,s];}
+    else{g=12;A=w;s=Math.floor((w-g)/2);H=LBL+A+g+2*(LBL+s)+g;
+      o.world=[0,LBL,A];var y2=LBL+A+g+LBL;o.view=[0,y2,s];o.map=[w-s,y2,s];o.cache=[0,y2+s+g+LBL,s];o.mem=[w-s,y2+s+g+LBL,s];}
+    o.long=s>=230;W=w;Hh=H;Lw=o;
+    cv.style.height=H+'px';cv.width=Math.round(w*DPR);cv.height=Math.round(H*DPR);
+    var hc=mk(8,8),hx=hc.getContext('2d');hx.fillStyle='#efe7d3';hx.fillRect(0,0,8,8);hx.strokeStyle='rgba(138,128,112,.55)';hx.lineWidth=1;hx.beginPath();hx.moveTo(0,8);hx.lineTo(8,0);hx.moveTo(-2,2);hx.lineTo(2,-2);hx.moveTo(6,10);hx.lineTo(10,6);hx.stroke();hatch=ctx.createPattern(hc,'repeat');
+  }
+  function head(c,x,y,s){var u=s/8;c.fillStyle='#222';c.fillRect(x-s/2-1.5,y-s/2-1.5,s+3,s+3);
+    var P=['HHHHHHHH','HHHHHHHH','HSSSSSSH','SSSSSSSS','SWESSEWS','SSSSSSSS','SSMMMMSS','SSSSSSSS'],CC={H:'#4a2f1a',S:'#c99872',W:'#f4f4f4',E:'#3a4a8a',M:'#7a4630'};
+    for(var r=0;r<8;r++)for(var q=0;q<8;q++){c.fillStyle=CC[P[r][q]];c.fillRect(x-s/2+q*u,y-s/2+r*u,u+.3,u+.3);}}
+  function label(p,n,long,short,right,sub){var x=p[0],y=p[1]-LBL+2,acc=css('--accent','#b8322b'),ns=[].concat(n),i;
+    ctx.font='700 11px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(i=0;i<ns.length;i++){ctx.fillStyle=acc;ctx.beginPath();ctx.arc(x+8+i*19,y+9,8,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(String(ns[i]),x+8+i*19,y+9.5);}
+    var tx=x+21+(ns.length-1)*19;ctx.textAlign='left';ctx.fillStyle=css('--ink','#2a2620');ctx.font='500 11.5px '+MONO;var t=(p===Lw.world?p[2]>=560:Lw.long)?long:short;ctx.fillText(t,tx,y+9.5);
+    if(sub){ctx.fillStyle=css('--ink-3','#8a8070');ctx.font='italic 500 10.5px '+MONO;ctx.fillText(sub,x,y+25);}
+    if(right){ctx.textAlign='right';ctx.fillStyle=css('--ink-3','#8a8070');ctx.font='500 11.5px '+MONO;ctx.fillText(right,p[0]+p[2],y+9.5);ctx.textAlign='left';}}
+  function frameBox(p){ctx.strokeStyle=css('--ink','#2a2620');ctx.lineWidth=1;ctx.strokeRect(p[0]+.5,p[1]+.5,p[2]-1,p[2]-1);}
+  function tag(x,y,txt,bg){ctx.font='500 12px '+PIX;var w=ctx.measureText(txt).width+14;ctx.fillStyle=bg;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,20,5);else ctx.rect(x,y,w,20);ctx.fill();ctx.fillStyle='#fff';ctx.textBaseline='middle';ctx.fillText(txt,x+7,y+10.5);return w;}
+  function draw(){
+    if(!S||!Lw)return;var now=S.clock+(paused||reduce?0:Math.min(acc,FRAME)),k,cx,cy,r=S.winR||S.r;
+    ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,Hh);
+    // ---- world panel
+    var P=Lw.world,A=P[2],bs=A/N;ctx.save();ctx.beginPath();ctx.rect(P[0],P[1],A,A);ctx.clip();ctx.translate(P[0],P[1]);
+    ctx.imageSmoothingEnabled=true;ctx.drawImage(baseTex,0,0,A,A);
+    ctx.globalAlpha=.18;ctx.drawImage(reveal,2,3,A,A);ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;ctx.drawImage(reveal,0,0,A,A);ctx.imageSmoothingEnabled=true;
+    for(cy=-PAD;cy<NC+PAD;cy++)for(cx=-PAD;cx<NC+PAD;cx++){k=ci(cx,cy);var aw=now-S.wrT[k],ar=now-S.rdT[k];
+      if(ar>=0&&ar<FADE&&inWin(r,cx,cy)){var al=1-.6*ar/FADE;ctx.fillStyle='rgba(47,111,208,'+(.5*al).toFixed(3)+')';ctx.fillRect(cx*2*bs,cy*2*bs,2*bs,2*bs);ctx.strokeStyle='rgba(255,255,255,'+(.9*al).toFixed(3)+')';ctx.lineWidth=1;ctx.strokeRect(cx*2*bs+.5,cy*2*bs+.5,2*bs-1,2*bs-1);}
+      if(aw>=0&&aw<.6){ctx.strokeStyle='rgba(240,201,58,'+(.95*(1-aw/.6)).toFixed(3)+')';ctx.lineWidth=1.5;ctx.strokeRect(cx*2*bs+1,cy*2*bs+1,2*bs-2,2*bs-2);}}
+    var tr=S.trail;if(tr.length>1){var g=ctx.createLinearGradient(tr[0][0]*bs,tr[0][1]*bs,S.pos[0]*bs,S.pos[1]*bs);g.addColorStop(0,'#7a4fd6');g.addColorStop(1,'#d6437e');
+      ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();tr.forEach(function(p,i){i?ctx.lineTo(p[0]*bs,p[1]*bs):ctx.moveTo(p[0]*bs,p[1]*bs);});
+      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=Math.max(3,bs*.65);ctx.stroke();ctx.strokeStyle=g;ctx.lineWidth=Math.max(1.6,bs*.32);ctx.stroke();}
+    ctx.strokeStyle=BLUE;ctx.lineWidth=2;ctx.strokeRect((r[0]-WH)*2*bs,(r[1]-WH)*2*bs,32*bs,32*bs);
+    var px=S.pos[0]*bs,py=S.pos[1]*bs;ctx.beginPath();ctx.moveTo(px,py);ctx.arc(px,py,RANGE*bs,S.hd-FOV/2,S.hd+FOV/2);ctx.closePath();ctx.fillStyle='rgba(20,60,20,.24)';ctx.fill();ctx.strokeStyle='#1b1b1b';ctx.lineWidth=1.2;ctx.stroke();
+    head(ctx,px,py,Math.max(11,bs*2.3));
+    if(S.nRd){var sx=0,sy=0,n=0;for(cy=-PAD;cy<NC+PAD;cy++)for(cx=-PAD;cx<NC+PAD;cx++){k=ci(cx,cy);if(now-S.rdT[k]<FADE&&inWin(r,cx,cy)){sx+=cx;sy+=cy;n++;}}
+      if(n){var tx0=Math.max(4,Math.min(A-100,(sx/n)*2*bs-40)),ty0=Math.max(4,Math.min(A-26,(sy/n)*2*bs-34));tag(tx0,ty0,'memory read',BLUE);}}
+    ctx.restore();frameBox(P);
+    label(P,[],'world from above','world from above','frame '+S.t,'the village, the character and its view');
+    // ---- generated view
+    P=Lw.view;ctx.imageSmoothingEnabled=false;ctx.drawImage(fpv,P[0],P[1],P[2],P[2]);ctx.imageSmoothingEnabled=true;frameBox(P);
+    label(P,1,'generated view','generated view',null,'generated this frame');
+    // ---- generated map (monochrome, window r_t), cached cells that re-entered, marker, cone, detected marker
+    P=Lw.map;var s=P[2],cs=s/16,ox=(r[0]-WH)*2,oy=(r[1]-WH)*2;
+    ctx.imageSmoothingEnabled=false;ctx.drawImage(mapPad,ox+16,oy+16,32,32,P[0],P[1],s,s);ctx.imageSmoothingEnabled=true;
+    ctx.save();ctx.beginPath();ctx.rect(P[0],P[1],s,s);ctx.clip();
+    for(cy=0;cy<16;cy++)for(cx=0;cx<16;cx++){var wx=r[0]-WH+cx,wy=r[1]-WH+cy;if(!cellOk(wx,wy))continue;k=ci(wx,wy);var ae=now-S.reT[k];
+      if(ae>=0&&ae<FADE&&!S.cone[k]){var al2=1-ae/FADE;ctx.fillStyle='rgba(214,67,126,'+(.42*al2).toFixed(3)+')';ctx.fillRect(P[0]+cx*cs,P[1]+cy*cs,cs,cs);ctx.strokeStyle='rgba(214,67,126,'+(.9*al2).toFixed(3)+')';ctx.lineWidth=1;ctx.strokeRect(P[0]+cx*cs+.5,P[1]+cy*cs+.5,cs-1,cs-1);}}
+    var mx=P[0]+(S.pos[0]-ox)*s/32,my=P[1]+(S.pos[1]-oy)*s/32;
+    ctx.beginPath();ctx.moveTo(mx,my);ctx.arc(mx,my,CONE*s/32,S.hd-FOV/2,S.hd+FOV/2);ctx.closePath();ctx.fillStyle='rgba(60,170,80,.5)';ctx.fill();
+    ctx.fillStyle='#111';ctx.beginPath();ctx.arc(mx,my,Math.max(3,s/48),0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke();
+    var mcx=Math.floor(S.pos[0]/2)*2,mcy=Math.floor(S.pos[1]/2)*2;ctx.strokeStyle=css('--accent','#b8322b');ctx.lineWidth=2;ctx.strokeRect(P[0]+(mcx-ox)*s/32-1,P[1]+(mcy-oy)*s/32-1,cs+2,cs+2);
+    ctx.restore();frameBox(P);
+    label(P,1,'generated map, 32×32-block window','generated map',null,'generated this frame');
+    // ---- world-indexed stores: same framing as the world panel, current window outlined in blue
+    function win(P2){var b2=P2[2]/N;ctx.strokeStyle=BLUE;ctx.lineWidth=2;ctx.strokeRect(P2[0]+(r[0]-WH)*2*b2,P2[1]+(r[1]-WH)*2*b2,32*b2,32*b2);
+      ctx.fillStyle='#111';ctx.beginPath();ctx.arc(P2[0]+S.pos[0]*b2,P2[1]+S.pos[1]*b2,Math.max(2.2,b2*.9),0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke();}
+    // map cache: cached layout of every world cell saved so far (hatched: no cached layout)
+    P=Lw.cache;s=P[2];var b3=s/N;ctx.save();ctx.beginPath();ctx.rect(P[0],P[1],s,s);ctx.clip();
+    ctx.fillStyle=hatch;ctx.fillRect(P[0],P[1],s,s);ctx.imageSmoothingEnabled=false;ctx.drawImage(cacheTex,16,16,N,N,P[0],P[1],s,s);ctx.imageSmoothingEnabled=true;
+    for(cy=r[1]-WH;cy<r[1]+WH;cy++)for(cx=r[0]-WH;cx<r[0]+WH;cx++){if(!cellOk(cx,cy))continue;k=ci(cx,cy);ae=now-S.reT[k];
+      if(ae>=0&&ae<FADE&&!S.cone[k]){al2=1-ae/FADE;ctx.fillStyle='rgba(214,67,126,'+(.55*al2).toFixed(3)+')';ctx.fillRect(P[0]+cx*2*b3,P[1]+cy*2*b3,2*b3,2*b3);}}
+    win(P);ctx.restore();frameBox(P);
+    label(P,4,'map cache (layout)','map cache',null,'indexed by world coordinates');
+    // memory cache: one appearance code per 2x2-block world cell (neutral gray = never written)
+    P=Lw.mem;s=P[2];ctx.save();ctx.beginPath();ctx.rect(P[0],P[1],s,s);ctx.clip();
+    ctx.imageSmoothingEnabled=false;ctx.drawImage(memTex,PAD,PAD,NC,NC,P[0],P[1],s,s);ctx.imageSmoothingEnabled=true;
+    for(cy=r[1]-WH;cy<r[1]+WH;cy++)for(cx=r[0]-WH;cx<r[0]+WH;cx++){if(!cellOk(cx,cy))continue;k=ci(cx,cy);var ar2=now-S.rdT[k],aw2=now-S.wrT[k],X=P[0]+cx*2*b3,Y=P[1]+cy*2*b3;
+      if(ar2>=0&&ar2<FADE){ctx.fillStyle='rgba(47,111,208,'+(.75*(1-.6*ar2/FADE)).toFixed(3)+')';ctx.fillRect(X,Y,2*b3,2*b3);}
+      else if(aw2>=0&&aw2<.6){ctx.strokeStyle='rgba(240,201,58,'+(1-aw2/.6).toFixed(3)+')';ctx.lineWidth=1.2;ctx.strokeRect(X+.6,Y+.6,2*b3-1.2,2*b3-1.2);}}
+    win(P);ctx.restore();frameBox(P);
+    label(P,[2,3],'memory cache (appearance codes)','memory cache',null,'indexed by world coordinates');
+  }
+  var lastStatus='',lastMode='',lastPhase='';
+  function ui(){
+    var now=S.clock,on=[S.t>0,S.writes>0,S.nRd>0,S.nRe>0];
+    chips.forEach(function(c,i){c.classList.toggle('on',!!on[i]);});
+    var a=S.act;keys.f.classList.toggle('on',!!a.f);keys.l.classList.toggle('on',a.t<0);keys.r.classList.toggle('on',a.t>0);
+    var st=S.nRd?'Revisit: memory written earlier is read back.':'Exploring: memory is written where the character looks.';if(st!==lastStatus){statusEl.textContent=st;lastStatus=st;}
+    var m=reduce?'Reduced motion: each key press or Next frame generates one frame.':paused?'Paused: each key press generates one frame.':(anyHeld()||wall()-lastUser<IDLE)?'You are steering. Autoplay resumes after 6 s idle.':'Autoplay. Steer with W A D, the arrow keys, or the keys below.';
+    if(m!==lastMode){modeEl.textContent=m;lastMode=m;}
+    var ph=S.nRe?'revisit':'explore';if(ph!==lastPhase){lastPhase=ph;liveEl.textContent=ph==='revisit'?'Revisit: cached map cells re-enter the map window and their memory is read.':'';}
+  }
+  function loop(ts){if(!running)return;var w=ts/1000,dt=Math.min(.1,w-(lastTs||w));lastTs=w;acc+=dt;var n=0;
+    while(acc>=FRAME&&n<3){acc-=FRAME;frame(nextAct());n++;}
+    draw();ui();requestAnimationFrame(loop);}
+  function sched(){var want=visible&&!paused&&!reduce&&!document.hidden;if(want&&!running){running=true;lastTs=0;requestAnimationFrame(loop);}else if(!want)running=false;}
+  function init(){resetState();acc=0;
+    if(reduce){var g=0;while(g++<900){frame(autoAct());if(S.prog>.8*L&&S.nRd>4)break;}}
+    else frame({f:0,t:0});
+    draw();ui();}
+  function go(){buildWorld();layout();init();
+    if(reduce){bPause.hidden=true;bStep.hidden=false;}else bStep.hidden=true;
+    var rt;function rl(){clearTimeout(rt);rt=setTimeout(function(){var w=Math.round(cv.getBoundingClientRect().width);if(w&&w!==W){layout();draw();}},120);}
+    if('ResizeObserver' in window)new ResizeObserver(rl).observe(cv.parentNode);else window.addEventListener('resize',rl);
+    if('IntersectionObserver' in window){new IntersectionObserver(function(es){visible=es[0].isIntersecting;sched();},{threshold:.05}).observe(root);}else{visible=true;sched();}
+    document.addEventListener('visibilitychange',sched);}
+  if(document.fonts&&document.fonts.load){Promise.race([document.fonts.load('500 12px "IBM Plex Mono"'),new Promise(function(r){setTimeout(r,1500);})]).then(go,go);}else go();
+})();
+</script>
+</body>
+</html>
